@@ -261,11 +261,21 @@ pub fn show_mouse(page: &mut Page, services: &mut Services) {
 }
 
 pub fn show_keyboard(page: &mut Page, services: &mut Services, installed: &Installed) -> Option<Ask> {
-    let settings = services.settings.settings();
-    page.group("", 1);
+    let settings = services.settings.settings().clone();
+    page.group("", 2);
     let used = layout_name(&installed.layouts, &settings.keyboard_layout);
     if page.choice(row("Layout"), used) {
         return Some(Ask::Choose(Choice::KeyboardLayout));
+    }
+    let on_screen = RowContent {
+        subtitle: "Shows a keyboard whenever text can be typed, not only after a touch",
+        ..row("On-Screen Keyboard")
+    };
+    if page.switch(on_screen, settings.has_screen_keyboard) {
+        let is_wanted = !settings.has_screen_keyboard;
+        services
+            .settings
+            .change(|settings| settings.has_screen_keyboard = is_wanted);
     }
     page.group("Other Languages", 1);
     let content = RowContent {
