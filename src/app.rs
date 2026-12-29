@@ -20,11 +20,10 @@ use crate::{
     chooser::{Chooser, ChooserEvent},
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
-    layouts::{self, Layout},
     page::Page,
     panel::Panel,
     password::{PasswordEvent, PasswordQuestion},
-    preferences::{self, Choice},
+    preferences::{self, Choice, Installed},
     services::Services,
 };
 
@@ -64,7 +63,7 @@ pub struct SettingsWindow {
     services: Services,
     thumbnails: Thumbnails,
     computer: Computer,
-    layouts: Vec<Layout>,
+    installed: Installed,
     /// Read when its page is shown.
     default_apps: Option<DefaultApps>,
     panel: Panel,
@@ -110,7 +109,7 @@ impl SettingsWindow {
             services: Services::start(waker)?,
             thumbnails: Thumbnails::start(waker.clone())?,
             computer: Computer::read(),
-            layouts: layouts::read(),
+            installed: Installed::read(),
             default_apps: None,
             panel,
             scroll: ScrollArea::default(),
@@ -185,7 +184,7 @@ impl SettingsWindow {
             services,
             thumbnails,
             computer,
-            layouts,
+            installed,
             default_apps,
             panel,
             scroll,
@@ -213,7 +212,7 @@ impl SettingsWindow {
                     preferences::show_mouse(&mut page, services);
                     None
                 }
-                Panel::Keyboard => preferences::show_keyboard(&mut page, services, layouts),
+                Panel::Keyboard => preferences::show_keyboard(&mut page, services, installed),
                 Panel::DefaultApps => default_apps.get_or_insert_with(DefaultApps::load).show(&mut page),
                 Panel::About => {
                     computer.show(&mut page);
@@ -236,7 +235,7 @@ impl SettingsWindow {
     fn open_dialog(&mut self, ui: &mut Ui, ask: Ask) {
         self.dialog = Some(match ask {
             Ask::Choose(choice) => {
-                let (items, used) = choice.items(self.services.settings.settings(), &self.layouts);
+                let (items, used) = choice.items(self.services.settings.settings(), &self.installed);
                 Dialog::Chooser(choice, Chooser::new(choice.title(), items, used))
             }
             Ask::ChooseApp(role, candidates) => {
@@ -258,10 +257,10 @@ impl SettingsWindow {
             None => false,
             Some(Dialog::Chooser(choice, chooser)) => match chooser.show(ui, style) {
                 Some(ChooserEvent::Chosen(position)) => {
-                    let layouts = &self.layouts;
+                    let installed = &self.installed;
                     services
                         .settings
-                        .change(|settings| choice.apply(settings, layouts, position));
+                        .change(|settings| choice.apply(settings, installed, position));
                     true
                 }
                 event => event.is_some(),
