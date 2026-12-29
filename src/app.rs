@@ -8,6 +8,7 @@ use rlibadwaita::widgets::{
 };
 use rnome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
+    permissions::Permission,
     wifi::{Network, WifiRequest},
 };
 use rtk::{
@@ -25,6 +26,7 @@ use crate::{
     panel::Panel,
     password::{PasswordEvent, PasswordQuestion},
     preferences::{self, Choice, Installed},
+    privacy,
     services::Services,
 };
 
@@ -43,6 +45,7 @@ pub enum Ask {
     Screen(ScreenChoice),
     /// The applications for a role, the usual one first.
     ChooseApp(Role, Vec<Candidate>),
+    Permission(Permission),
     Wallpaper,
     Password(Network),
     ForgetNetwork(Network),
@@ -55,6 +58,7 @@ enum Dialog {
     ScreenChooser(ScreenChoice, Chooser),
     KeepScreens(KeepQuestion),
     AppChooser(Role, Vec<Candidate>, Chooser),
+    PermissionChooser(Permission, Chooser),
     Wallpaper(FilePicker),
     Password(PasswordQuestion),
     ForgetNetwork(Network),
@@ -218,6 +222,7 @@ impl SettingsWindow {
                 }
                 Panel::Keyboard => preferences::show_keyboard(&mut page, services, installed),
                 Panel::DefaultApps => default_apps.get_or_insert_with(DefaultApps::load).show(&mut page),
+                Panel::Privacy => privacy::show(&mut page, services, &installed.apps),
                 Panel::About => {
                     computer.show(&mut page);
                     None
@@ -250,6 +255,11 @@ impl SettingsWindow {
             Ask::ChooseApp(role, candidates) => {
                 let names = candidates.iter().map(|app| app.name.clone()).collect();
                 Dialog::AppChooser(role, candidates, Chooser::new(role.title(), names, Some(0)))
+            }
+            Ask::Permission(permission) => {
+                let (items, used) = privacy::items(&permission);
+                let chooser = Chooser::new(privacy::title(permission.access), items, used);
+                Dialog::PermissionChooser(permission, chooser)
             }
             Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
             Ask::Password(network) => Dialog::Password(PasswordQuestion::new(network)),
@@ -304,6 +314,13 @@ impl SettingsWindow {
                     self.dialog = Some(Dialog::Problem(format!("The choice cannot be saved: {error}.")));
                     ui.refresh();
                     false
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::PermissionChooser(permission, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    services.permissions.request(privacy::request(permission, position));
+                    true
                 }
                 event => event.is_some(),
             },

@@ -11,6 +11,7 @@ mod page;
 mod panel;
 mod password;
 mod preferences;
+mod privacy;
 mod services;
 
 use std::{env, process::ExitCode};

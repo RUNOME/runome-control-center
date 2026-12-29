@@ -30,6 +30,7 @@ const BUTTON_WIDTH: f32 = 92.0;
 pub struct Installed {
     pub layouts: Vec<Layout>,
     pub input_methods: Vec<App>,
+    pub apps: Vec<App>,
 }
 
 impl Installed {
@@ -39,6 +40,7 @@ impl Installed {
         Self {
             layouts: layouts::read(),
             input_methods: input_methods.cloned().collect(),
+            apps: apps.apps().to_vec(),
         }
     }
 }
@@ -296,6 +298,7 @@ mod tests {
             app
         });
         let installed = Installed {
+            apps: Vec::new(),
             layouts: layouts.into(),
             input_methods: input_methods.into(),
         };
