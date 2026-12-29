@@ -1,0 +1,48 @@
+//! Everything the settings window reads and changes.
+
+use std::io;
+
+use rnome_settings_daemon::client::{
+    ServiceLink, SettingsLink, battery::Battery, bluetooth::Bluetooth, power_mode::PowerModes, sound::Sound, wifi::Wifi,
+};
+use rtk::window::Waker;
+
+pub struct Services {
+    pub settings: SettingsLink,
+    pub wifi: ServiceLink<Wifi>,
+    pub bluetooth: ServiceLink<Bluetooth>,
+    pub battery: ServiceLink<Battery>,
+    pub power_modes: ServiceLink<PowerModes>,
+    pub sound: Sound,
+}
+
+impl Services {
+    pub fn start(waker: &Waker) -> io::Result<Self> {
+        let wake = || {
+            let waker = waker.clone();
+            move || waker.wake()
+        };
+        Ok(Self {
+            settings: SettingsLink::start(wake())?,
+            wifi: ServiceLink::start(wake())?,
+            bluetooth: ServiceLink::start(wake())?,
+            battery: ServiceLink::start(wake())?,
+            power_modes: ServiceLink::start(wake())?,
+            sound: Sound::start(wake())?,
+        })
+    }
+
+    /// Takes in all changes and returns why a service refused something.
+    pub fn refresh(&mut self) -> Option<String> {
+        self.settings.has_changed();
+        self.wifi.refresh();
+        self.bluetooth.refresh();
+        self.battery.refresh();
+        self.power_modes.refresh();
+        self.sound.refresh();
+        let problem = self.wifi.take_problem();
+        problem
+            .or_else(|| self.bluetooth.take_problem())
+            .or_else(|| self.power_modes.take_problem())
+    }
+}

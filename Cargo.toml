@@ -1,0 +1,33 @@
+[package]
+name = "rnome-control-center"
+version = "0.1.0"
+description = "The settings window of the RNOME desktop"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+rlibadwaita = { path = "../rlibadwaita", features = ["widgets"] }
+rnome-settings-daemon = { path = "../rnome-settings-daemon", features = ["client"] }
+rtk = { path = "../rtk", features = ["window"] }
+rustix = { version = "1", features = ["fs", "system"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"
