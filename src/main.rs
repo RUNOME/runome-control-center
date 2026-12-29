@@ -5,6 +5,7 @@ mod app;
 mod chooser;
 mod default_apps;
 mod devices;
+mod displays;
 mod layouts;
 mod page;
 mod panel;

@@ -61,7 +61,7 @@ pub fn minutes_text(minutes: u32) -> String {
     }
 }
 
-fn scale_text(percent: u32) -> String {
+pub fn scale_text(percent: u32) -> String {
     match percent {
         AUTOMATIC_SCALE => "Automatic".to_owned(),
         _ => format!("{percent}%"),
@@ -226,16 +226,6 @@ pub fn show_notifications(page: &mut Page, services: &mut Services) {
             .settings
             .change(|settings| settings.is_do_not_disturb = !settings.is_do_not_disturb);
     }
-}
-
-pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    page.group("", 1);
-    let content = RowContent {
-        subtitle: "The size of text, windows and pictures",
-        ..row("Scale")
-    };
-    let is_used = page.choice(content, &scale_text(services.settings.settings().scale_percent));
-    is_used.then_some(Ask::Choose(Choice::Scale))
 }
 
 pub fn show_mouse(page: &mut Page, services: &mut Services) {

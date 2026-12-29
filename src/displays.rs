@@ -1,0 +1,396 @@
+//! The page for the screens.
+
+use std::time::{Duration, Instant};
+
+use rlibadwaita::widgets::{Answer, ButtonKind, Question, RowContent, Style};
+use rnome_settings_daemon::{
+    Settings,
+    screens::{PictureMode, ScreenSettings, Side, Turn, change_screen, screen_named},
+};
+use rtk::{
+    Align, Rect, Size,
+    window::{Screen, ScreenMode, Ui},
+};
+
+use crate::{
+    app::Ask,
+    page::Page,
+    preferences::{Choice, scale_text},
+    services::Services,
+};
+
+/// How connectors of built-in screens are named.
+const BUILT_IN_SCREENS: [&str; 3] = ["eDP", "LVDS", "DSI"];
+const MILLIHERTZ_PER_HERTZ: f64 = 1000.0;
+const PREVIEW_HEIGHT: f32 = 190.0;
+const PREVIEW_PADDING: f32 = 20.0;
+const PREVIEW_RADIUS: f32 = 12.0;
+const SCREEN_RADIUS: f32 = 6.0;
+/// Shows the edge between two screens that touch.
+const SCREEN_GAP: f32 = 2.0;
+/// How long the user has to say that a changed screen can be read.
+const TIME_TO_KEEP: Duration = Duration::from_secs(20);
+const ONE_SECOND: Duration = Duration::from_secs(1);
+
+const SIDES: [(Side, &str); 4] = [
+    (Side::Left, "Left of the Main Screen"),
+    (Side::Right, "Right of the Main Screen"),
+    (Side::Above, "Above the Main Screen"),
+    (Side::Below, "Below the Main Screen"),
+];
+const TURNS: [(Turn, &str); 4] = [
+    (Turn::None, "Landscape"),
+    (Turn::Left, "Portrait, Turned Left"),
+    (Turn::Right, "Portrait, Turned Right"),
+    (Turn::UpsideDown, "Landscape, Upside Down"),
+];
+
+fn is_built_in(name: &str) -> bool {
+    BUILT_IN_SCREENS.iter().any(|kind| name.starts_with(kind))
+}
+
+fn title_of(name: &str) -> String {
+    if is_built_in(name) {
+        "Built-in Screen".to_owned()
+    } else {
+        format!("Screen on {name}")
+    }
+}
+
+/// Returns the name of the main screen, which the compositor picks in the same way.
+fn main_screen<'a>(screens: &'a [Screen], choices: &[ScreenSettings]) -> &'a str {
+    let is_chosen = |screen: &&Screen| screen_named(choices, &screen.name).is_main;
+    let chosen = screens.iter().find(is_chosen);
+    let built_in = || screens.iter().find(|screen| is_built_in(&screen.name));
+    let main = chosen.or_else(built_in).or(screens.first());
+    main.map_or("", |screen| &screen.name)
+}
+
+fn mode_text(mode: &ScreenMode) -> String {
+    let refresh_hz = f64::from(mode.refresh_mhz) / MILLIHERTZ_PER_HERTZ;
+    let rounded = format!("{refresh_hz:.2}");
+    let refresh = rounded.trim_end_matches('0').trim_end_matches('.');
+    format!("{} × {}, {refresh} Hz", mode.width_px, mode.height_px)
+}
+
+fn name_of<T: PartialEq>(names: &[(T, &'static str)], value: &T) -> &'static str {
+    let known = names.iter().find(|(known, _)| known == value);
+    known.map_or("", |(_, name)| name)
+}
+
+/// Something about a screen that is picked from a list.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScreenChoice {
+    /// Which of these screens has the panel.
+    Main(Vec<String>),
+    Side(String),
+    Turn(String),
+    Mode(String, Vec<ScreenMode>),
+}
+
+impl ScreenChoice {
+    pub fn title(&self) -> &'static str {
+        match self {
+            ScreenChoice::Main(_) => "Main Screen",
+            ScreenChoice::Side(_) => "Position",
+            ScreenChoice::Turn(_) => "Orientation",
+            ScreenChoice::Mode(..) => "Resolution",
+        }
+    }
+
+    /// Lists the names to pick from with the position of the one in use.
+    pub fn items(&self, settings: &Settings, screens: &[Screen]) -> (Vec<String>, Option<usize>) {
+        let choices = &settings.screens;
+        let texts = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        match self {
+            ScreenChoice::Main(names) => {
+                let main = main_screen(screens, choices);
+                let titles = names.iter().map(|name| title_of(name)).collect();
+                (titles, names.iter().position(|name| name == main))
+            }
+            ScreenChoice::Side(name) => {
+                let used = screen_named(choices, name).side;
+                let position = SIDES.iter().position(|(side, _)| *side == used);
+                (texts(&SIDES.map(|(_, name)| name)), position)
+            }
+            ScreenChoice::Turn(name) => {
+                let used = screen_named(choices, name).turn;
+                let position = TURNS.iter().position(|(turn, _)| *turn == used);
+                (texts(&TURNS.map(|(_, name)| name)), position)
+            }
+            ScreenChoice::Mode(_, modes) => {
+                let names = modes.iter().map(mode_text).collect();
+                (names, modes.iter().position(|mode| mode.is_used))
+            }
+        }
+    }
+
+    pub fn apply(&self, settings: &mut Settings, position: usize) {
+        let choices = &mut settings.screens;
+        match self {
+            ScreenChoice::Main(names) => change_screen(choices, &names[position], |screen| screen.is_main = true),
+            ScreenChoice::Side(name) => change_screen(choices, name, |screen| screen.side = SIDES[position].0),
+            ScreenChoice::Turn(name) => change_screen(choices, name, |screen| screen.turn = TURNS[position].0),
+            ScreenChoice::Mode(name, modes) => {
+                let mode = modes[position];
+                // What the screen prefers is not kept, so another screen on this connector gets its own.
+                let chosen = (!mode.is_preferred).then_some(PictureMode {
+                    width_px: mode.width_px,
+                    height_px: mode.height_px,
+                    refresh_mhz: mode.refresh_mhz,
+                });
+                change_screen(choices, name, |screen| screen.mode = chosen);
+            }
+        }
+    }
+
+    /// Returns whether the screen may be unreadable afterwards.
+    pub fn is_risky(&self) -> bool {
+        matches!(self, ScreenChoice::Turn(_) | ScreenChoice::Mode(..))
+    }
+}
+
+/// Goes back to the old screens unless the user can still see them.
+pub struct KeepQuestion {
+    before: Vec<ScreenSettings>,
+    until: Instant,
+}
+
+impl KeepQuestion {
+    pub fn new(before: Vec<ScreenSettings>, now: Instant) -> Self {
+        Self {
+            before,
+            until: now + TIME_TO_KEEP,
+        }
+    }
+
+    /// Draws the question and returns the settings to go back to, or an empty answer to keep the new ones.
+    pub fn show(&self, ui: &mut Ui, style: &Style) -> Option<Option<Vec<ScreenSettings>>> {
+        let left = self.until.saturating_duration_since(ui.input.now);
+        if left.is_zero() {
+            return Some(Some(self.before.clone()));
+        }
+        ui.redraw_after(left.min(ONE_SECOND));
+        let seconds = left.as_secs_f32().ceil();
+        let body = format!("The old settings come back in {seconds} seconds.");
+        let question = Question {
+            title: "Keep These Settings?",
+            body: &body,
+            answers: &[
+                Answer {
+                    label: "Go Back",
+                    kind: ButtonKind::Normal,
+                    action: false,
+                },
+                Answer {
+                    label: "Keep",
+                    kind: ButtonKind::Suggested,
+                    action: true,
+                },
+            ],
+        };
+        let is_kept = question.show(ui, style)?;
+        Some((!is_kept).then(|| self.before.clone()))
+    }
+}
+
+/// Returns where the screens are drawn, as large as an area allows.
+fn preview_places(screens: &[Screen], area: Rect) -> Vec<Rect> {
+    let edge = |side: fn(&Rect) -> f32| screens.iter().map(move |screen| side(&screen.area));
+    let (left, top) = (
+        edge(|area| area.x).fold(f32::INFINITY, f32::min),
+        edge(|area| area.y).fold(f32::INFINITY, f32::min),
+    );
+    let width = edge(Rect::right).fold(0.0, f32::max) - left;
+    let height = edge(Rect::bottom).fold(0.0, f32::max) - top;
+    let factor = (area.width / width.max(1.0)).min(area.height / height.max(1.0));
+    let desktop = Rect::centered_at(area.center(), Size::new(width * factor, height * factor));
+    let place = |screen: &Screen| {
+        let (x, y) = ((screen.area.x - left) * factor, (screen.area.y - top) * factor);
+        let size = (screen.area.width * factor, screen.area.height * factor);
+        Rect::new(desktop.x + x, desktop.y + y, size.0, size.1)
+    };
+    screens.iter().map(place).collect()
+}
+
+fn draw_preview(page: &mut Page, screens: &[Screen], main: &str) {
+    let area = page.space(PREVIEW_HEIGHT);
+    let palette = page.style.palette;
+    page.ui.canvas.fill_rounded(area, PREVIEW_RADIUS, palette.card);
+    let places = preview_places(screens, area.inset(PREVIEW_PADDING));
+    for (screen, place) in screens.iter().zip(places) {
+        let is_main = screen.name == main;
+        let (fill, ink) = if is_main {
+            (palette.accent, palette.accent_text)
+        } else {
+            (palette.control, palette.text)
+        };
+        let place = place.inset(SCREEN_GAP);
+        page.ui.canvas.fill_rounded(place, SCREEN_RADIUS, fill);
+        let style = rtk::TextStyle {
+            color: ink,
+            ..page.style.small().align(Align::Center)
+        };
+        let label = if is_built_in(&screen.name) {
+            "Built-in"
+        } else {
+            &screen.name
+        };
+        page.ui.text.draw(page.ui.canvas, label, place, style);
+    }
+}
+
+fn row(title: &str) -> RowContent<'_> {
+    RowContent {
+        title,
+        ..RowContent::default()
+    }
+}
+
+/// Shows the rows of one screen and returns the one that was used.
+fn show_screen(page: &mut Page, screen: &Screen, choice: &ScreenSettings, has_side: bool) -> Option<ScreenChoice> {
+    let mut asked = None;
+    if has_side && page.choice(row("Position"), name_of(&SIDES, &choice.side)) {
+        asked = Some(ScreenChoice::Side(screen.name.clone()));
+    }
+    let used = screen.modes.iter().find(|mode| mode.is_used).map(mode_text);
+    let used = used.unwrap_or_default();
+    if screen.modes.len() < 2 {
+        page.value(row("Resolution"), &used);
+    } else if page.choice(row("Resolution"), &used) {
+        asked = Some(ScreenChoice::Mode(screen.name.clone(), screen.modes.clone()));
+    }
+    if page.choice(row("Orientation"), name_of(&TURNS, &choice.turn)) {
+        asked = Some(ScreenChoice::Turn(screen.name.clone()));
+    }
+    asked
+}
+
+pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
+    const SCREEN_ROWS: usize = 2;
+    let screens = page.ui.input.screens.clone();
+    let settings = services.settings.settings().clone();
+    let main = main_screen(&screens, &settings.screens);
+    let has_several = screens.len() > 1;
+    let mut asked = None;
+    if has_several {
+        draw_preview(page, &screens, main);
+    }
+    page.group("", 1 + usize::from(has_several));
+    if has_several && page.choice(row("Main Screen"), &title_of(main)) {
+        let names = screens.iter().map(|screen| screen.name.clone()).collect();
+        asked = Some(Ask::Screen(ScreenChoice::Main(names)));
+    }
+    let content = RowContent {
+        subtitle: "The size of text, windows and pictures",
+        ..row("Scale")
+    };
+    if page.choice(content, &scale_text(settings.scale_percent)) {
+        asked = Some(Ask::Choose(Choice::Scale));
+    }
+    let used_switch = "Use This Screen";
+    for screen in &screens {
+        let is_other = screen.name != main;
+        // The main screen has neither a side nor a switch.
+        page.group(&title_of(&screen.name), SCREEN_ROWS + 2 * usize::from(is_other));
+        let choice = screen_named(&settings.screens, &screen.name);
+        if let Some(used) = show_screen(page, screen, &choice, is_other) {
+            asked = Some(Ask::Screen(used));
+        }
+        if is_other && page.switch(row(used_switch), true) {
+            services
+                .settings
+                .change(|settings| change_screen(&mut settings.screens, &screen.name, |screen| screen.is_off = true));
+        }
+    }
+    let is_connected = |name: &str| screens.iter().any(|screen| screen.name == name);
+    for off in settings
+        .screens
+        .iter()
+        .filter(|screen| screen.is_off && !is_connected(&screen.name))
+    {
+        page.group(&title_of(&off.name), 1);
+        if page.switch(row(used_switch), false) {
+            services
+                .settings
+                .change(|settings| change_screen(&mut settings.screens, &off.name, |screen| screen.is_off = false));
+        }
+    }
+    asked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(name: &str, area: Rect) -> Screen {
+        let mode = |width_px, refresh_mhz, is_used| ScreenMode {
+            width_px,
+            height_px: 1080,
+            refresh_mhz,
+            is_used,
+            is_preferred: is_used,
+        };
+        Screen {
+            name: name.to_owned(),
+            area,
+            modes: vec![mode(1920, 60_000, true), mode(1280, 59_940, false)],
+        }
+    }
+
+    fn screens() -> [Screen; 2] {
+        [
+            screen("DP-1", Rect::new(0.0, 0.0, 1920.0, 1080.0)),
+            screen("eDP-1", Rect::new(1920.0, 0.0, 1280.0, 800.0)),
+        ]
+    }
+
+    #[test]
+    fn a_picked_value_is_used_afterwards() {
+        let mut settings = Settings::default();
+        let names = screens().map(|screen| screen.name).into();
+        for choice in [
+            ScreenChoice::Main(names),
+            ScreenChoice::Side("DP-1".to_owned()),
+            ScreenChoice::Turn("DP-1".to_owned()),
+        ] {
+            let count = choice.items(&settings, &screens()).0.len();
+            for position in 0..count {
+                choice.apply(&mut settings, position);
+                assert_eq!(choice.items(&settings, &screens()).1, Some(position), "{choice:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_size_the_screen_does_not_prefer_is_kept() {
+        let mut settings = Settings::default();
+        let choice = ScreenChoice::Mode("DP-1".to_owned(), screens()[0].modes.clone());
+        choice.apply(&mut settings, 1);
+        let kept = |settings: &Settings| screen_named(&settings.screens, "DP-1").mode;
+        assert_eq!(kept(&settings).map(|mode| mode.width_px), Some(1280));
+        choice.apply(&mut settings, 0);
+        assert_eq!(kept(&settings), None);
+    }
+
+    #[test]
+    fn the_built_in_screen_is_the_main_one_until_another_is_chosen() {
+        let mut choices = Vec::new();
+        assert_eq!(main_screen(&screens(), &choices), "eDP-1");
+        change_screen(&mut choices, "DP-1", |screen| screen.is_main = true);
+        assert_eq!(main_screen(&screens(), &choices), "DP-1");
+    }
+
+    #[test]
+    fn refresh_rates_are_short() {
+        let texts = screens()[0].modes.iter().map(mode_text).collect::<Vec<_>>();
+        assert_eq!(texts, ["1920 × 1080, 60 Hz", "1280 × 1080, 59.94 Hz"]);
+    }
+
+    #[test]
+    fn the_preview_keeps_the_shape_of_the_desktop() {
+        let places = preview_places(&screens(), Rect::new(0.0, 0.0, 320.0, 200.0));
+        assert_eq!(places[0], Rect::new(0.0, 46.0, 192.0, 108.0));
+        assert_eq!(places[1], Rect::new(192.0, 46.0, 128.0, 80.0));
+    }
+}

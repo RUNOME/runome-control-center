@@ -27,6 +27,8 @@ pub struct Page<'a, 'b> {
     rest: Rect,
     top: f32,
     rows: std::vec::IntoIter<Rect>,
+    /// Keeps apart rows with the same title in different groups.
+    group_title: String,
 }
 
 /// A button at the end of a row.
@@ -49,6 +51,7 @@ impl<'a, 'b> Page<'a, 'b> {
             rest: Rect::new(x, area.y + GAP, width, MAX_HEIGHT),
             top: area.y,
             rows: Vec::new().into_iter(),
+            group_title: String::new(),
         }
     }
 
@@ -71,7 +74,12 @@ impl<'a, 'b> Page<'a, 'b> {
         }
         let (rows, rest) = card(self.ui, self.style, self.rest, row_count);
         self.rows = rows.into_iter();
+        self.group_title = title.to_owned();
         (_, self.rest) = rest.split_top(GAP);
+    }
+
+    fn id(&self, kind: &str, title: &str) -> Id {
+        Id::new((kind, &self.group_title, title))
     }
 
     pub fn note(&mut self, text: &str) {
@@ -105,22 +113,27 @@ impl<'a, 'b> Page<'a, 'b> {
     pub fn switch(&mut self, content: RowContent, is_on: bool) -> bool {
         let row = self.rows.next().unwrap_or_default();
         let inside = Rect::new(row.x, row.y, row.width - GAP, row.height);
-        let is_flipped = switch(self.ui, self.style, Id::new(("switch", content.title)), inside, is_on);
-        let (response, _) = list_row(self.ui, self.style, Id::new(("row", content.title)), row, content);
+        let switch_id = self.id("switch", content.title);
+        let is_flipped = switch(self.ui, self.style, switch_id, inside, is_on);
+        let row_id = self.id("row", content.title);
+        let (response, _) = list_row(self.ui, self.style, row_id, row, content);
         is_flipped || response.is_clicked
     }
 
     /// Draws a row with a slider and returns the value the user chose from 0 to 1.
     pub fn slider(&mut self, content: RowContent, value: f32) -> Option<f32> {
-        let (_, inside) = self.row(Id::new(("row", content.title)), content);
+        let row_id = self.id("row", content.title);
+        let (_, inside) = self.row(row_id, content);
         let width = SLIDER_WIDTH.min(inside.width * VALUE_SHARE);
         let place = Rect::new(inside.right() - width, inside.y, width, inside.height);
-        slider(self.ui, self.style, Id::new(("slider", content.title)), place, value)
+        let slider_id = self.id("slider", content.title);
+        slider(self.ui, self.style, slider_id, place, value)
     }
 
     /// Draws a row with a text at its end.
     pub fn value(&mut self, content: RowContent, value: &str) {
-        let (_, inside) = self.row(Id::new(("row", content.title)), content);
+        let row_id = self.id("row", content.title);
+        let (_, inside) = self.row(row_id, content);
         self.end_text(inside, value);
     }
 
@@ -137,12 +150,13 @@ impl<'a, 'b> Page<'a, 'b> {
     /// Draws a row that leads to more choices and returns whether it was used.
     pub fn choice(&mut self, content: RowContent, value: &str) -> bool {
         let row = self.rows.next().unwrap_or_default();
-        let id = Id::new(("choice", content.title));
+        let id = self.id("choice", content.title);
         let control = self.ui.control(id, row);
         let color = self.style.control_color(control, rtk::Color::TRANSPARENT);
         self.ui.canvas.fill_rounded(row, GAP, color);
         self.style.focus_ring(self.ui, control, row, GAP);
-        let (_, inside) = list_row(self.ui, self.style, Id::new(("row", content.title)), row, content);
+        let row_id = self.id("row", content.title);
+        let (_, inside) = list_row(self.ui, self.style, row_id, row, content);
         let arrow = Rect::new(inside.right() - MARK_SIZE, inside.y, MARK_SIZE, inside.height);
         self.style
             .symbol(self.ui, "go-next-symbolic", arrow, self.style.palette.dim_text);
@@ -154,11 +168,13 @@ impl<'a, 'b> Page<'a, 'b> {
     /// Draws a row that is one of several choices and returns whether it was picked.
     pub fn option(&mut self, content: RowContent, is_chosen: bool) -> bool {
         let row = self.rows.next().unwrap_or_default();
-        let control = self.ui.control(Id::new(("option", content.title)), row);
+        let option_id = self.id("option", content.title);
+        let control = self.ui.control(option_id, row);
         let color = self.style.control_color(control, rtk::Color::TRANSPARENT);
         self.ui.canvas.fill_rounded(row, GAP, color);
         self.style.focus_ring(self.ui, control, row, GAP);
-        let (_, inside) = list_row(self.ui, self.style, Id::new(("row", content.title)), row, content);
+        let row_id = self.id("row", content.title);
+        let (_, inside) = list_row(self.ui, self.style, row_id, row, content);
         if is_chosen {
             let mark = Rect::new(inside.right() - MARK_SIZE, inside.y, MARK_SIZE, inside.height);
             self.style

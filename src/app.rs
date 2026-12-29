@@ -20,6 +20,7 @@ use crate::{
     chooser::{Chooser, ChooserEvent},
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
+    displays::{self, KeepQuestion, ScreenChoice},
     page::Page,
     panel::Panel,
     password::{PasswordEvent, PasswordQuestion},
@@ -39,6 +40,7 @@ const ICON_GAP: f32 = 12.0;
 /// What a page needs from the user before it can go on.
 pub enum Ask {
     Choose(Choice),
+    Screen(ScreenChoice),
     /// The applications for a role, the usual one first.
     ChooseApp(Role, Vec<Candidate>),
     Wallpaper,
@@ -50,6 +52,8 @@ pub enum Ask {
 /// What lies over the window.
 enum Dialog {
     Chooser(Choice, Chooser),
+    ScreenChooser(ScreenChoice, Chooser),
+    KeepScreens(KeepQuestion),
     AppChooser(Role, Vec<Candidate>, Chooser),
     Wallpaper(FilePicker),
     Password(PasswordQuestion),
@@ -207,7 +211,7 @@ impl SettingsWindow {
                     None
                 }
                 Panel::Power => devices::show_power(&mut page, services),
-                Panel::Displays => preferences::show_displays(&mut page, services),
+                Panel::Displays => displays::show_displays(&mut page, services),
                 Panel::Mouse => {
                     preferences::show_mouse(&mut page, services);
                     None
@@ -238,6 +242,11 @@ impl SettingsWindow {
                 let (items, used) = choice.items(self.services.settings.settings(), &self.installed);
                 Dialog::Chooser(choice, Chooser::new(choice.title(), items, used))
             }
+            Ask::Screen(choice) => {
+                let (items, used) = choice.items(self.services.settings.settings(), &ui.input.screens);
+                let chooser = Chooser::new(choice.title(), items, used);
+                Dialog::ScreenChooser(choice, chooser)
+            }
             Ask::ChooseApp(role, candidates) => {
                 let names = candidates.iter().map(|app| app.name.clone()).collect();
                 Dialog::AppChooser(role, candidates, Chooser::new(role.title(), names, Some(0)))
@@ -265,6 +274,26 @@ impl SettingsWindow {
                 }
                 event => event.is_some(),
             },
+            Some(Dialog::ScreenChooser(choice, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    let before = services.settings.settings().screens.clone();
+                    services.settings.change(|settings| choice.apply(settings, position));
+                    let is_risky = choice.is_risky() && services.settings.settings().screens != before;
+                    if is_risky {
+                        self.dialog = Some(Dialog::KeepScreens(KeepQuestion::new(before, ui.input.now)));
+                        ui.refresh();
+                    }
+                    !is_risky
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::KeepScreens(question)) => {
+                let answer = question.show(ui, style);
+                if let Some(Some(before)) = &answer {
+                    services.settings.change(|settings| settings.screens.clone_from(before));
+                }
+                answer.is_some()
+            }
             Some(Dialog::AppChooser(role, candidates, chooser)) => match chooser.show(ui, style) {
                 Some(ChooserEvent::Chosen(position)) => {
                     let chosen = default_apps::choose(*role, &candidates[position].id);
@@ -343,6 +372,11 @@ impl SettingsWindow {
 }
 
 impl App for SettingsWindow {
+    /// Stays open until the user can surely see the screens.
+    fn may_close(&mut self) -> bool {
+        !matches!(self.dialog, Some(Dialog::KeepScreens(_)))
+    }
+
     fn title(&self) -> String {
         self.panel.title().to_owned()
     }
