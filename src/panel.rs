@@ -11,11 +11,12 @@ pub enum Panel {
     Displays,
     Mouse,
     Keyboard,
+    DefaultApps,
     About,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 10] = [
+    pub const ALL: [Panel; 11] = [
         Panel::Wifi,
         Panel::Bluetooth,
         Panel::Appearance,
@@ -25,6 +26,7 @@ impl Panel {
         Panel::Displays,
         Panel::Mouse,
         Panel::Keyboard,
+        Panel::DefaultApps,
         Panel::About,
     ];
 
@@ -40,6 +42,7 @@ impl Panel {
             Panel::Displays => "displays",
             Panel::Mouse => "mouse",
             Panel::Keyboard => "keyboard",
+            Panel::DefaultApps => "default-apps",
             Panel::About => "about",
         }
     }
@@ -59,6 +62,7 @@ impl Panel {
             Panel::Displays => "Displays",
             Panel::Mouse => "Mouse & Touchpad",
             Panel::Keyboard => "Keyboard",
+            Panel::DefaultApps => "Default Apps",
             Panel::About => "About",
         }
     }
@@ -74,6 +78,7 @@ impl Panel {
             Panel::Displays => "video-display-symbolic",
             Panel::Mouse => "input-mouse-symbolic",
             Panel::Keyboard => "input-keyboard-symbolic",
+            Panel::DefaultApps => "application-x-executable-symbolic",
             Panel::About => "help-about-symbolic",
         }
     }

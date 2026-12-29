@@ -18,6 +18,7 @@ use rtk::{
 use crate::{
     about::Computer,
     chooser::{Chooser, ChooserEvent},
+    default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     layouts::{self, Layout},
     page::Page,
@@ -39,6 +40,8 @@ const ICON_GAP: f32 = 12.0;
 /// What a page needs from the user before it can go on.
 pub enum Ask {
     Choose(Choice),
+    /// The applications for a role, the usual one first.
+    ChooseApp(Role, Vec<Candidate>),
     Wallpaper,
     Password(Network),
     ForgetNetwork(Network),
@@ -48,6 +51,7 @@ pub enum Ask {
 /// What lies over the window.
 enum Dialog {
     Chooser(Choice, Chooser),
+    AppChooser(Role, Vec<Candidate>, Chooser),
     Wallpaper(FilePicker),
     Password(PasswordQuestion),
     ForgetNetwork(Network),
@@ -61,6 +65,8 @@ pub struct SettingsWindow {
     thumbnails: Thumbnails,
     computer: Computer,
     layouts: Vec<Layout>,
+    /// Read when its page is shown.
+    default_apps: Option<DefaultApps>,
     panel: Panel,
     scroll: ScrollArea,
     sidebar_scroll: ScrollArea,
@@ -105,6 +111,7 @@ impl SettingsWindow {
             thumbnails: Thumbnails::start(waker.clone())?,
             computer: Computer::read(),
             layouts: layouts::read(),
+            default_apps: None,
             panel,
             scroll: ScrollArea::default(),
             sidebar_scroll: ScrollArea::default(),
@@ -116,6 +123,8 @@ impl SettingsWindow {
     fn open(&mut self, ui: &mut Ui, panel: Panel) {
         if self.panel != panel {
             self.panel = panel;
+            // Applications may have been installed since the page was shown.
+            self.default_apps = None;
             self.scroll = ScrollArea::default();
             ui.refresh();
         }
@@ -177,6 +186,7 @@ impl SettingsWindow {
             thumbnails,
             computer,
             layouts,
+            default_apps,
             panel,
             scroll,
             page_height,
@@ -204,6 +214,7 @@ impl SettingsWindow {
                     None
                 }
                 Panel::Keyboard => preferences::show_keyboard(&mut page, services, layouts),
+                Panel::DefaultApps => default_apps.get_or_insert_with(DefaultApps::load).show(&mut page),
                 Panel::About => {
                     computer.show(&mut page);
                     None
@@ -228,6 +239,10 @@ impl SettingsWindow {
                 let (items, used) = choice.items(self.services.settings.settings(), &self.layouts);
                 Dialog::Chooser(choice, Chooser::new(choice.title(), items, used))
             }
+            Ask::ChooseApp(role, candidates) => {
+                let names = candidates.iter().map(|app| app.name.clone()).collect();
+                Dialog::AppChooser(role, candidates, Chooser::new(role.title(), names, Some(0)))
+            }
             Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
             Ask::Password(network) => Dialog::Password(PasswordQuestion::new(network)),
             Ask::ForgetNetwork(network) => Dialog::ForgetNetwork(network),
@@ -248,6 +263,19 @@ impl SettingsWindow {
                         .settings
                         .change(|settings| choice.apply(settings, layouts, position));
                     true
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::AppChooser(role, candidates, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    let chosen = default_apps::choose(*role, &candidates[position].id);
+                    self.default_apps = None;
+                    let Err(error) = chosen else {
+                        return true;
+                    };
+                    self.dialog = Some(Dialog::Problem(format!("The choice cannot be saved: {error}.")));
+                    ui.refresh();
+                    false
                 }
                 event => event.is_some(),
             },
