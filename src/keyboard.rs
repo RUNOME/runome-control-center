@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
-use rtk::{Align, Rect, TextStyle, apps::App};
+use rtk::apps::App;
 use runome_settings_daemon::{
     Settings,
     layouts::name_of,
@@ -15,110 +15,8 @@ use crate::{
     choice::{Choice, Installed},
     preferences::{row, show_keyboard_switch, toggle},
     services::Services,
+    shortcuts,
 };
-
-/// The keys of every shortcut, where a space stands between keys that are held together.
-const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
-    (
-        "Shortcuts for the Desktop",
-        &[
-            ("Overview and Search", "Super"),
-            ("All Apps", "Super Super"),
-            ("All Apps", "Super A"),
-            ("One View Up or Down", "Super Alt ↑↓"),
-            ("Run a Command", "Alt F2"),
-            ("Notifications and Calendar", "Super V"),
-            ("Newest Notification", "Super N"),
-            ("System Menu", "Super S"),
-            ("Use the Top Bar or Dock with the Keyboard", "Ctrl Alt Tab"),
-            ("Show the Desktop", "Super D"),
-            ("Next Keyboard Layout", "Super Space"),
-            ("Change How the Screens Are Used", "Super P"),
-            ("Lock the Screen", "Super L"),
-            ("Log Out", "Ctrl Alt Delete"),
-            ("This List", "Super F1"),
-        ],
-    ),
-    (
-        "Shortcuts for Apps",
-        &[
-            ("App in the Dock", "Super 1…9"),
-            ("New Window of an App in the Dock", "Super Ctrl 1…9"),
-            ("Files", "Super E"),
-            ("Terminal", "Ctrl Alt T"),
-            ("Settings", "Super I"),
-        ],
-    ),
-    (
-        "Shortcuts for Windows",
-        &[
-            ("Switch Windows", "Alt Tab"),
-            ("Switch Windows of the App", "Alt `"),
-            ("Go Through the Windows at Once", "Alt Escape"),
-            ("Go Through the Windows of the App at Once", "Alt F6"),
-            ("Close", "Alt F4"),
-            ("Minimize", "Super H"),
-            ("Maximize", "Super ↑"),
-            ("Restore", "Super ↓"),
-            ("Maximize or Restore", "Alt F10"),
-            ("Move with the Arrow Keys", "Alt F7"),
-            ("Resize with the Arrow Keys", "Alt F8"),
-            ("Fill the Left Half", "Super ←"),
-            ("Fill the Right Half", "Super →"),
-            ("Move to Another Screen", "Super Shift ←"),
-            ("Window Menu", "Alt Space"),
-        ],
-    ),
-    (
-        "Shortcuts for Workspaces and Pictures",
-        &[
-            ("Next Workspace", "Ctrl Alt →"),
-            ("Previous Workspace", "Ctrl Alt ←"),
-            ("First Workspace", "Super Home"),
-            ("Last Workspace", "Super End"),
-            ("Take the Window Along", "Ctrl Alt Shift →"),
-            ("Choose What to Photograph", "Print"),
-            ("Photograph the Screen", "Shift Print"),
-            ("Photograph the Window", "Alt Print"),
-            ("Record a Video", "Ctrl Alt Shift R"),
-        ],
-    ),
-    (
-        "Shortcuts for Accessibility",
-        &[
-            ("Magnifier", "Super Alt 8"),
-            ("Magnify More", "Super Alt ="),
-            ("Magnify Less", "Super Alt -"),
-            ("Screen Reader", "Super Alt S"),
-            ("Give the Shortcuts Back to the Desktop", "Super Escape"),
-        ],
-    ),
-];
-
-/// Draws keys at the end of a row, each in its own box.
-fn draw_keys(page: &mut Page, inside: Rect, keys: &str) {
-    const HEIGHT: f32 = 26.0;
-    const PADDING: f32 = 9.0;
-    const GAP: f32 = 6.0;
-    const RADIUS: f32 = 6.0;
-    let palette = page.style.palette;
-    let style = TextStyle {
-        color: palette.text,
-        ..page.style.small().align(Align::Center)
-    };
-    let mut end = inside.right();
-    for key in keys.split(' ').rev() {
-        let text_width = page.ui.text.measure(key, style).width.ceil();
-        let width = (text_width + PADDING * 2.0).max(HEIGHT);
-        let place = Rect::new(end - width, inside.center().y - HEIGHT / 2.0, width, HEIGHT);
-        page.ui.canvas.fill_rounded(place, RADIUS, palette.control);
-        page.ui
-            .canvas
-            .stroke_rounded(place, RADIUS, 1.0, palette.popover_border);
-        page.ui.text.draw(page.ui.canvas, key, place, style);
-        end = place.x - GAP;
-    }
-}
 
 /// Shows a slider for a time in milliseconds, where the shorter times are on the right when they mean faster.
 fn time(
@@ -214,12 +112,5 @@ pub fn show(page: &mut Page, services: &mut Services, installed: &Installed) -> 
             ask = Some(Ask::Choose(Choice::InputMethod));
         }
     }
-    for (title, shortcuts) in SHORTCUTS {
-        page.group(title, shortcuts.len());
-        for (name, keys) in shortcuts {
-            let inside = page.row(row(name));
-            draw_keys(page, inside, keys);
-        }
-    }
-    ask
+    ask.or(shortcuts::show(page, services))
 }

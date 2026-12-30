@@ -24,6 +24,7 @@ mod privacy;
 mod screen_model;
 mod search;
 mod services;
+mod shortcuts;
 mod sidebar;
 mod users_page;
 mod wallpapers;
@@ -63,7 +64,7 @@ fn main() -> ExitCode {
     let options = WindowOptions {
         app_id: "org.runome.Settings",
         size: Size::new(980.0, 680.0),
-        min_size: Size::new(620.0, 380.0),
+        min_size: Size::new(560.0, 380.0),
     };
     match run(options, |waker| SettingsWindow::new(&waker, panel)) {
         Ok(()) => ExitCode::SUCCESS,

@@ -150,7 +150,11 @@ impl ScreenChoice {
         match self {
             ScreenChoice::Main(names) => change_screen(choices, &names[position], |screen| screen.is_main = true),
             ScreenChoice::Side(name) => change_screen(choices, name, |screen| screen.side = SIDES[position].0),
-            ScreenChoice::Turn(name) => change_screen(choices, name, |screen| screen.turn = TURNS[position].0),
+            ScreenChoice::Turn(name) => {
+                change_screen(choices, name, |screen| screen.turn = TURNS[position].0);
+                // The sensor of a tablet would turn it back.
+                settings.is_rotation_locked |= is_built_in(name);
+            }
             ScreenChoice::Scale(name) => {
                 change_screen(choices, name, |screen| screen.scale_percent = scales()[position]);
             }

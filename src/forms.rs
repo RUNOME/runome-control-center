@@ -2,12 +2,15 @@
 
 use std::{net::Ipv4Addr, path::PathBuf};
 
+use rtk::apps::{is_in_path, split_command};
 use runome_settings_daemon::client::{
     pairing::{PairingQuestion, PairingStep},
     users::{NewUser, User, UsersRequest},
     wifi::{Account, AccountMethod, Login, Network, NetworkTrust, Protection, WifiRequest},
     wired::{ManualAddress, WiredDevice, WiredRequest},
 };
+
+use runome_settings_daemon::shortcuts::OwnShortcut;
 
 use crate::{form::Form, services::Services};
 
@@ -38,6 +41,8 @@ const ADDRESS: &str = "Address";
 const GATEWAY: &str = "Gateway";
 const NAME_SERVERS: &str = "DNS";
 const CODE: &str = "Code";
+const SHORTCUT_NAME: &str = "Name";
+const COMMAND: &str = "Command";
 
 const BY_DOMAIN: usize = 0;
 const BY_CERTIFICATE: usize = 1;
@@ -54,6 +59,8 @@ pub enum Asked {
     /// The password of somebody else.
     UserPassword(User),
     OwnPassword,
+    /// A command with keys, at a place in the list that may be new.
+    OwnShortcut(usize, OwnShortcut),
     Pairing(PairingQuestion),
 }
 
@@ -234,6 +241,16 @@ impl Asked {
                 .secret(CURRENT)
                 .secret(PASSWORD)
                 .secret(REPEATED),
+            Asked::OwnShortcut(_, own) => {
+                let title = if own.command.is_empty() {
+                    "Add a Shortcut"
+                } else {
+                    "Change the Shortcut"
+                };
+                Form::new(title, "You choose the keys after this.", "Save")
+                    .text(SHORTCUT_NAME, &own.name, "")
+                    .text(COMMAND, &own.command, "firefox --private-window")
+            }
             Asked::Pairing(question) => pairing_form(&question.step, device),
         }
     }
@@ -275,6 +292,12 @@ impl Asked {
                 .then_some("The name must not be empty."),
             Asked::OwnPassword if form.typed(CURRENT).is_empty() => Some("Enter your current password."),
             Asked::OwnPassword => new_password_problem(form),
+            Asked::OwnShortcut(..) if form.typed(SHORTCUT_NAME).trim().is_empty() => Some("The shortcut needs a name."),
+            Asked::OwnShortcut(..) => {
+                let words = split_command(form.typed(COMMAND));
+                let is_known = words.first().is_some_and(|program| is_in_path(program));
+                (!is_known).then_some("The command must start with a program that is installed.")
+            }
             Asked::Pairing(question) => match question.step {
                 PairingStep::EnterText if form.typed(CODE).is_empty() => Some("Enter the code."),
                 PairingStep::EnterNumber if form.typed(CODE).trim().parse::<u32>().is_err() => {
@@ -323,6 +346,19 @@ impl Asked {
                 services.users.request(request);
             }
             Asked::OwnPassword => services.own_password.change(form.typed(CURRENT), form.typed(PASSWORD)),
+            Asked::OwnShortcut(place, own) => {
+                let changed = OwnShortcut {
+                    name: form.typed(SHORTCUT_NAME).trim().to_owned(),
+                    command: form.typed(COMMAND).trim().to_owned(),
+                    keys: own.keys.clone(),
+                };
+                services
+                    .settings
+                    .change(|settings| match settings.own_shortcuts.get_mut(*place) {
+                        Some(known) => *known = changed,
+                        None => settings.own_shortcuts.push(changed),
+                    });
+            }
             Asked::Pairing(question) => {
                 // The device itself says when its keys were typed.
                 if !matches!(question.step, PairingStep::TypeThere(_)) {

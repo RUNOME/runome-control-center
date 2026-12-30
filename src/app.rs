@@ -21,6 +21,7 @@ use runome_settings_daemon::client::{
     users::{User, UsersRequest},
     wifi::{Network, WifiRequest},
 };
+use runome_settings_daemon::shortcuts::Owner;
 
 use crate::{
     about::Computer,
@@ -40,6 +41,7 @@ use crate::{
     pointers::{self, TestPlace},
     power, preferences, privacy,
     services::Services,
+    shortcuts::Recorder,
     sidebar::Sidebar,
     users_page,
 };
@@ -58,6 +60,8 @@ pub enum Ask {
     TimeZone(Vec<String>, String),
     Wallpaper,
     Form(Asked),
+    /// Other keys for a shortcut.
+    Shortcut(Owner),
     /// A device with this name is paired and may ask something.
     Pairing(String),
     UserPicture(User),
@@ -77,6 +81,7 @@ enum Dialog {
     ZoneChooser(Vec<String>, Chooser),
     Wallpaper(FilePicker),
     Form(Asked, Form),
+    Shortcut(Recorder),
     UserPicture(User, FilePicker),
     RemoveUser(User),
     ForgetNetwork(Network),
@@ -335,6 +340,7 @@ impl SettingsWindow {
                 let form = asked.form(&self.paired_name);
                 Dialog::Form(asked, form)
             }
+            Ask::Shortcut(owner) => Dialog::Shortcut(Recorder::new(owner)),
             Ask::Pairing(name) => {
                 self.paired_name = name;
                 return;
@@ -441,6 +447,7 @@ impl SettingsWindow {
                 }
                 event.is_some()
             }
+            Some(Dialog::Shortcut(recorder)) => recorder.show(ui, style, services),
             Some(Dialog::UserPicture(user, picker)) => {
                 let event = picker.show(ui, style);
                 if let Some(PickerEvent::Chosen(file)) = &event {

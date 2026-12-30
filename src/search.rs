@@ -3,7 +3,7 @@
 use crate::panel::Panel;
 
 /// Settings with other words people may look for.
-const ENTRIES: [(Panel, &str, &str); 58] = [
+const ENTRIES: &[(Panel, &str, &str)] = &[
     (Panel::Wifi, "Wireless Networks", "wlan internet password connect"),
     (
         Panel::Network,
@@ -35,6 +35,7 @@ const ENTRIES: [(Panel, &str, &str); 58] = [
     (Panel::Power, "Go to Sleep", "suspend standby idle"),
     (Panel::Power, "Lock the Screen", "idle timeout blank"),
     (Panel::Multitasking, "Hot Corner", "overview activities"),
+    (Panel::Multitasking, "Windows Side by Side", "tile tiling snap split"),
     (Panel::Multitasking, "Active Screen Edges", "tile snap half windows"),
     (Panel::Multitasking, "Gestures", "swipe fingers touchpad workspace"),
     (Panel::Appearance, "Style", "dark light theme mode"),

@@ -65,7 +65,7 @@ fn draw_edges(page: &mut Page) {
 
 pub fn show_multitasking(page: &mut Page, services: &mut Services, pointers: Pointers) {
     draw_edges(page);
-    page.group("", 2);
+    page.group("", 3);
     let corner = "Touch the top left corner to open the overview";
     toggle(page, services, "Hot Corner", corner, |settings| {
         &mut settings.has_hot_corner
@@ -73,6 +73,10 @@ pub fn show_multitasking(page: &mut Page, services: &mut Services, pointers: Poi
     let edges = "Drag windows to the top, left or right edge to resize them";
     toggle(page, services, "Active Screen Edges", edges, |settings| {
         &mut settings.has_active_edges
+    });
+    let tiles = "Two or more windows share the screen on their own";
+    toggle(page, services, "Windows Side by Side", tiles, |settings| {
+        &mut settings.tiles_windows
     });
     if pointers.has_touchpad || pointers.has_touchscreen {
         show_gestures(page);
