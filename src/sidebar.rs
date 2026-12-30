@@ -3,6 +3,7 @@
 use rlibadwaita::widgets::{FieldEvent, ScrollArea, Style, TextField};
 use rtk::{
     Align, Color, Rect,
+    reader::PartKind,
     window::{Id, Keysym, Modifiers, Ui},
 };
 
@@ -162,8 +163,10 @@ impl Sidebar {
                     let line = Rect::new(row.x, y - SEPARATOR_HEIGHT / 2.0, row.width, 1.0);
                     ui.canvas.fill(line, style.palette.popover_border);
                 }
-                let response = ui.control(Id::new(("panel", item.title, index)), row);
+                let id = Id::new(("panel", item.title, index));
+                let response = ui.control(id, row);
                 let is_shown = !is_searching && item.panel == shown;
+                ui.describe(id, row, PartKind::Tab(is_shown), item.title);
                 let at_rest = if is_shown {
                     style.palette.control
                 } else {

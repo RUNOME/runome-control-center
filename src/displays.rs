@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use rlibadwaita::widgets::{Answer, ButtonKind, Page, Question, RowContent, Style};
 use rtk::{
     Align, Rect, Size,
+    reader::PartKind,
     window::{CursorIcon, Id, Screen, ScreenMode, Ui},
 };
 use runome_settings_daemon::{
@@ -271,7 +272,9 @@ fn show_arrangement(
         let is_main = screen.name == main;
         let mut place = place;
         if !is_main {
-            let response = page.ui.sense(Id::new(("screen", &screen.name)), place);
+            let id = Id::new(("screen", &screen.name));
+            let response = page.ui.sense(id, place);
+            page.ui.describe(id, place, PartKind::Button, &screen.name);
             if let Some((at, _)) = response.pressed {
                 *dragged_from = Some(at);
             }

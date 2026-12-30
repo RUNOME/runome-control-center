@@ -179,6 +179,8 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
         for action in actions {
             let keys = settings.keys_of(action);
             let value = if keys.is_empty() { "Not Set" } else { "" };
+            let said = keys.first().map(|keys| keys_text(keys)).unwrap_or_default();
+            page.ui.name_next(format!("{} {said}", action.title).trim_end());
             let (is_used, inside) = page.choice_with_room(row(action.title), value);
             if let Some(first) = keys.first() {
                 draw_keys(page, inside, first);

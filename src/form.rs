@@ -3,6 +3,7 @@
 use rlibadwaita::widgets::{ButtonKind, FieldEvent, Style, TextField, button};
 use rtk::{
     Align, Color, Rect, Size,
+    reader::PartKind,
     window::{Id, Keysym, Modifiers, Ui},
 };
 
@@ -133,6 +134,8 @@ impl Form {
         ui.canvas.fill_rounded(rect, RADIUS, style.palette.popover);
         ui.canvas
             .stroke_rounded(rect, RADIUS, 1.0, style.palette.popover_border);
+        ui.describe_more(Id::new("form"), rect, PartKind::Dialog, &self.title, &self.body);
+        ui.describe_text(rect, PartKind::Message, problem.unwrap_or_default());
         let (title, rest) = rect.inset(PADDING).split_top(LINE_HEIGHT);
         let title_style = style.title().align(Align::Center);
         ui.text.draw(ui.canvas, &self.title, title, title_style);
@@ -153,6 +156,7 @@ impl Form {
             }
             match &mut line.content {
                 Content::Text { field, hint } => {
+                    ui.name_next(line.label);
                     let event = field.show(ui, style, id, place, hint);
                     if event == Some(FieldEvent::Changed) {
                         // What is still wrong was found before this letter.
@@ -162,6 +166,7 @@ impl Form {
                     is_dismissed |= event == Some(FieldEvent::Dismissed);
                 }
                 Content::Choice { answers, chosen } => {
+                    ui.name_next(&format!("{} {}", line.label, answers[*chosen]));
                     if button(ui, style, id, place, answers[*chosen], ButtonKind::Normal).is_clicked {
                         *chosen = (*chosen + 1) % answers.len();
                         ui.refresh();

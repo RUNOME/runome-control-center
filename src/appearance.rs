@@ -6,6 +6,7 @@ use rlibadwaita::{
     Accent, ColorScheme, Palette,
     widgets::{Page, Thumbnails},
 };
+use rtk::reader::PartKind;
 use rtk::{Align, Color, Point, Rect, Size, window::Id};
 use runome_settings_daemon::settings::AccentColor;
 
@@ -64,8 +65,9 @@ fn draw_picture(page: &mut Page, place: Rect, file: Option<&Path>, thumbnails: &
 }
 
 /// Draws the ring around something that is chosen or used with the keyboard and returns whether it was picked.
-fn pick(page: &mut Page, id: Id, place: Rect, is_chosen: bool) -> bool {
+fn pick(page: &mut Page, id: Id, place: Rect, name: &str, is_chosen: bool) -> bool {
     let control = page.ui.control(id, place);
+    page.ui.describe(id, place, PartKind::Choice(is_chosen), name);
     let ring = place.inset(-RING_GAP);
     let radius = CARD_RADIUS + RING_GAP;
     let palette = page.style.palette;
@@ -129,7 +131,13 @@ fn show_styles(page: &mut Page, services: &mut Services, thumbnails: &mut Thumbn
         let picture = picture.inset(RING_GAP + RING_WIDTH);
         draw_picture(page, picture, settings.wallpaper_file(), thumbnails);
         draw_windows(page, picture, scheme, accent_of(settings.accent));
-        if pick(page, Id::new(("style", name)), picture, settings.is_dark == is_dark) {
+        if pick(
+            page,
+            Id::new(("style", name)),
+            picture,
+            name,
+            settings.is_dark == is_dark,
+        ) {
             services.settings.change(|settings| settings.is_dark = is_dark);
         }
         let style = page.style.text().align(Align::Center);
@@ -145,7 +153,10 @@ fn show_accents(page: &mut Page, services: &mut Services) {
     let places = page.columns(AccentColor::ALL.len(), HEIGHT);
     for (color, place) in AccentColor::ALL.into_iter().zip(places) {
         let circle = Rect::centered_at(place.center(), Size::new(CIRCLE, CIRCLE));
-        let control = page.ui.control(Id::new(("accent", color.channels())), circle);
+        let id = Id::new(("accent", color.channels()));
+        let control = page.ui.control(id, circle);
+        page.ui
+            .describe(id, circle, PartKind::Choice(color == used), &format!("{color:?}"));
         let shown = accent_of(color).color();
         page.ui.canvas.fill_circle(circle.center(), CIRCLE / 2.0, shown);
         let ring = circle.inset(-RING_GAP);
@@ -213,10 +224,14 @@ fn show_backgrounds(
             page.ui
                 .text
                 .draw(page.ui.canvas, name, if is_add { lower } else { place }, style);
+            // Pictures show no name, so screen readers get the name of the file.
+            let stem = file.and_then(|file| file.file_stem()).unwrap_or_default();
+            let said = format!("{name} {}", stem.to_string_lossy());
             if pick(
                 page,
                 Id::new(("background", name, file)),
                 place,
+                &said,
                 !is_add && file == used,
             ) {
                 let chosen = file.map(|file| file.to_string_lossy().into_owned());
