@@ -19,7 +19,7 @@ pub fn title(access: Access) -> &'static str {
     }
 }
 
-fn answer_text(is_allowed: bool) -> &'static str {
+pub fn answer_text(is_allowed: bool) -> &'static str {
     if is_allowed { ALLOWED } else { DENIED }
 }
 

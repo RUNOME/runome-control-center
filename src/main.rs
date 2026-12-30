@@ -2,16 +2,21 @@
 
 mod about;
 mod app;
+mod apps_page;
 mod date_time;
 mod default_apps;
 mod devices;
 mod displays;
+mod form;
+mod forms;
 mod layouts;
+mod network_page;
+mod own_password;
 mod panel;
-mod password;
 mod preferences;
 mod privacy;
 mod services;
+mod users_page;
 
 use std::{env, process::ExitCode};
 

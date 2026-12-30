@@ -1,12 +1,26 @@
 //! Everything the settings window reads and changes.
 
-use std::io;
+use std::{
+    io,
+    sync::mpsc::{Receiver, channel},
+};
 
 use rtk::window::Waker;
 use runome_settings_daemon::client::{
-    ServiceLink, SettingsLink, battery::Battery, bluetooth::Bluetooth, date_time::DateTime, permissions::Permissions,
-    power_mode::PowerModes, sound::Sound, wifi::Wifi,
+    ServiceLink, SettingsLink,
+    battery::Battery,
+    bluetooth::Bluetooth,
+    date_time::DateTime,
+    pairing::{PairingDesk, PairingEvent},
+    permissions::Permissions,
+    power_mode::PowerModes,
+    sound::Sound,
+    users::Users,
+    wifi::Wifi,
+    wired::Wired,
 };
+
+use crate::own_password::OwnPassword;
 
 pub struct Services {
     pub settings: SettingsLink,
@@ -17,6 +31,12 @@ pub struct Services {
     pub permissions: ServiceLink<Permissions>,
     pub date_time: ServiceLink<DateTime>,
     pub sound: Sound,
+    pub wired: ServiceLink<Wired>,
+    pub users: ServiceLink<Users>,
+    pub own_password: OwnPassword,
+    /// Goes along with each new Bluetooth device.
+    pub desk: PairingDesk,
+    pub pairing: Receiver<PairingEvent>,
 }
 
 impl Services {
@@ -25,6 +45,7 @@ impl Services {
             let waker = waker.clone();
             move || waker.wake()
         };
+        let (events, pairing) = channel();
         Ok(Self {
             settings: SettingsLink::start(wake())?,
             wifi: ServiceLink::start(wake())?,
@@ -34,6 +55,11 @@ impl Services {
             permissions: ServiceLink::start(wake())?,
             date_time: ServiceLink::start(wake())?,
             sound: Sound::start(wake())?,
+            wired: ServiceLink::start(wake())?,
+            users: ServiceLink::start(wake())?,
+            own_password: OwnPassword::new(waker.clone()),
+            desk: PairingDesk::new(events, wake()),
+            pairing,
         })
     }
 
@@ -47,11 +73,16 @@ impl Services {
         self.permissions.refresh();
         self.date_time.refresh();
         self.sound.refresh();
+        self.wired.refresh();
+        self.users.refresh();
         let problem = self.wifi.take_problem();
         problem
             .or_else(|| self.bluetooth.take_problem())
             .or_else(|| self.power_modes.take_problem())
             .or_else(|| self.permissions.take_problem())
             .or_else(|| self.date_time.take_problem())
+            .or_else(|| self.wired.take_problem())
+            .or_else(|| self.users.take_problem())
+            .or_else(|| self.own_password.take_problem())
     }
 }

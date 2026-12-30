@@ -1,6 +1,9 @@
 //! The window with the list of pages, the chosen page and its questions.
 
-use std::{env, io, path::PathBuf};
+use std::{
+    env, io,
+    path::{Path, PathBuf},
+};
 
 use rlibadwaita::widgets::{
     Answer, ButtonKind, Chooser, ChooserEvent, FilePicker, HeaderBar, Page, PickerEvent, PickerKind, Question,
@@ -13,23 +16,30 @@ use rtk::{
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
     date_time::DateTimeRequest,
+    pairing::PairingEvent,
     permissions::Permission,
+    users::{User, UsersRequest},
     wifi::{Network, WifiRequest},
 };
 
 use crate::{
     about::Computer,
+    apps_page::AppsPage,
     date_time,
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     displays::{self, KeepQuestion, ScreenChoice},
+    form::{Form, FormEvent},
+    forms::Asked,
+    network_page,
     panel::Panel,
-    password::{PasswordEvent, PasswordQuestion},
     preferences::{self, Choice, Installed},
     privacy,
     services::Services,
+    users_page,
 };
 
+const NO_PICTURE: &str = "This file is not a picture that can be shown.";
 const SIDEBAR_WIDTH: f32 = 220.0;
 const HEADER_HEIGHT: f32 = 46.0;
 const ITEM_HEIGHT: f32 = 38.0;
@@ -49,7 +59,12 @@ pub enum Ask {
     /// All time zones and the one in use.
     TimeZone(Vec<String>, String),
     Wallpaper,
-    Password(Network),
+    Form(Asked),
+    /// A device with this name is paired and may ask something.
+    Pairing(String),
+    UserPicture(User),
+    RemoveUser(User),
+    Problem(String),
     ForgetNetwork(Network),
     ForgetDevice(BluetoothDevice),
 }
@@ -63,7 +78,9 @@ enum Dialog {
     PermissionChooser(Permission, Chooser),
     ZoneChooser(Vec<String>, Chooser),
     Wallpaper(FilePicker),
-    Password(PasswordQuestion),
+    Form(Asked, Form),
+    UserPicture(User, FilePicker),
+    RemoveUser(User),
     ForgetNetwork(Network),
     ForgetDevice(BluetoothDevice),
     Problem(String),
@@ -77,9 +94,15 @@ pub struct SettingsWindow {
     installed: Installed,
     /// Read when its page is shown.
     default_apps: Option<DefaultApps>,
+    /// Read when its page is shown.
+    apps_page: Option<AppsPage>,
+    /// The name of the device that is paired.
+    paired_name: String,
     panel: Panel,
     scroll: ScrollArea,
     sidebar_scroll: ScrollArea,
+    /// The page whose name was brought into view last.
+    revealed: Option<Panel>,
     /// How tall the page was when it was last drawn.
     page_height: f32,
     dialog: Option<Dialog>,
@@ -89,6 +112,27 @@ fn pictures_folder() -> Option<PathBuf> {
     let home = PathBuf::from(env::var_os("HOME")?);
     let pictures = home.join("Pictures");
     Some(if pictures.is_dir() { pictures } else { home })
+}
+
+/// Returns the path of a file that holds a picture.
+fn usable_picture(file: &Path) -> Option<&str> {
+    file.to_str().filter(|_| rtk::icons::load_thumbnail(file, 1).is_some())
+}
+
+/// Asks before a user is removed and returns whether the files go too, or nothing to keep the user.
+fn ask_to_remove(ui: &mut Ui, style: &Style, user: &User) -> Option<Option<bool>> {
+    let title = format!("Remove {}?", user.shown_name());
+    let answer = |label, kind, action| Answer { label, kind, action };
+    let question = Question {
+        title: &title,
+        body: "Files that are removed cannot be brought back.",
+        answers: &[
+            answer("Cancel", ButtonKind::Normal, None),
+            answer("Keep Files", ButtonKind::Normal, Some(false)),
+            answer("Remove Files", ButtonKind::Destructive, Some(true)),
+        ],
+    };
+    question.show(ui, style)
 }
 
 /// Asks before something is forgotten and returns the decision.
@@ -122,9 +166,12 @@ impl SettingsWindow {
             computer: Computer::read(),
             installed: Installed::read(),
             default_apps: None,
+            apps_page: None,
+            paired_name: String::new(),
             panel,
             scroll: ScrollArea::default(),
             sidebar_scroll: ScrollArea::default(),
+            revealed: None,
             page_height: 0.0,
             dialog: None,
         })
@@ -135,6 +182,7 @@ impl SettingsWindow {
             self.panel = panel;
             // Applications may have been installed since the page was shown.
             self.default_apps = None;
+            self.apps_page = None;
             self.scroll = ScrollArea::default();
             ui.refresh();
         }
@@ -160,6 +208,11 @@ impl SettingsWindow {
         let mut chosen = None;
         let height = Panel::ALL.len() as f32 * ITEM_HEIGHT + PADDING;
         let panel = self.panel;
+        if self.revealed.replace(panel) != Some(panel) {
+            let position = Panel::ALL.iter().position(|item| *item == panel).unwrap_or(0);
+            let top = position as f32 * ITEM_HEIGHT;
+            self.sidebar_scroll.reveal(top, ITEM_HEIGHT + PADDING, list.height);
+        }
         self.sidebar_scroll.show(ui, style, list, height, |ui, content| {
             for (index, item) in Panel::ALL.into_iter().enumerate() {
                 let y = content.y + index as f32 * ITEM_HEIGHT;
@@ -197,6 +250,7 @@ impl SettingsWindow {
             computer,
             installed,
             default_apps,
+            apps_page,
             panel,
             scroll,
             page_height,
@@ -207,6 +261,9 @@ impl SettingsWindow {
             let mut page = Page::new(ui, style, content);
             let ask = match panel {
                 Panel::Wifi => devices::show_wifi(&mut page, services),
+                Panel::Network => network_page::show(&mut page, services),
+                Panel::Users => users_page::show(&mut page, services),
+                Panel::Apps => apps_page.get_or_insert_with(AppsPage::load).show(&mut page, services),
                 Panel::Bluetooth => devices::show_bluetooth(&mut page, services),
                 Panel::Appearance => preferences::show_appearance(&mut page, services, thumbnails),
                 Panel::Dock => {
@@ -283,7 +340,20 @@ impl SettingsWindow {
                 Dialog::ZoneChooser(zones, Chooser::new("Time Zone", names, position))
             }
             Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
-            Ask::Password(network) => Dialog::Password(PasswordQuestion::new(network)),
+            Ask::Form(asked) => {
+                let form = asked.form(&self.paired_name);
+                Dialog::Form(asked, form)
+            }
+            Ask::Pairing(name) => {
+                self.paired_name = name;
+                return;
+            }
+            Ask::UserPicture(user) => {
+                let picker = FilePicker::new(PickerKind::Open, pictures_folder(), "");
+                Dialog::UserPicture(user, picker)
+            }
+            Ask::RemoveUser(user) => Dialog::RemoveUser(user),
+            Ask::Problem(text) => Dialog::Problem(text),
             Ask::ForgetNetwork(network) => Dialog::ForgetNetwork(network),
             Ask::ForgetDevice(device) => Dialog::ForgetDevice(device),
         });
@@ -357,9 +427,8 @@ impl SettingsWindow {
             },
             Some(Dialog::Wallpaper(picker)) => match picker.show(ui, style) {
                 Some(PickerEvent::Chosen(file)) => {
-                    let Some(name) = file.to_str().filter(|_| rtk::icons::load_thumbnail(&file, 1).is_some()) else {
-                        let text = "This file is not a picture that can be shown.".to_owned();
-                        self.dialog = Some(Dialog::Problem(text));
+                    let Some(name) = usable_picture(&file) else {
+                        self.dialog = Some(Dialog::Problem(NO_PICTURE.to_owned()));
                         ui.refresh();
                         return false;
                     };
@@ -370,13 +439,40 @@ impl SettingsWindow {
                 }
                 event => event.is_some(),
             },
-            Some(Dialog::Password(question)) => match question.show(ui, style) {
-                Some(PasswordEvent::Connect(network, password)) => {
-                    services.wifi.request(WifiRequest::Connect(network, Some(password)));
-                    true
+            Some(Dialog::Form(asked, form)) => {
+                asked.arrange(form);
+                let problem = asked.problem(form);
+                let event = form.show(ui, style, problem);
+                match event {
+                    Some(FormEvent::Confirmed) => asked.confirm(form, services),
+                    Some(FormEvent::Cancelled) => asked.cancel(),
+                    None => {}
                 }
-                event => event.is_some(),
-            },
+                event.is_some()
+            }
+            Some(Dialog::UserPicture(user, picker)) => {
+                let event = picker.show(ui, style);
+                if let Some(PickerEvent::Chosen(file)) = &event {
+                    let Some(name) = usable_picture(file) else {
+                        self.dialog = Some(Dialog::Problem(NO_PICTURE.to_owned()));
+                        ui.refresh();
+                        return false;
+                    };
+                    services
+                        .users
+                        .request(UsersRequest::SetPicture(user.clone(), name.to_owned()));
+                }
+                event.is_some()
+            }
+            Some(Dialog::RemoveUser(user)) => {
+                let answer = ask_to_remove(ui, style, user);
+                if let Some(Some(removes_files)) = answer {
+                    services
+                        .users
+                        .request(UsersRequest::Delete(user.clone(), removes_files));
+                }
+                answer.is_some()
+            }
             Some(Dialog::ForgetNetwork(network)) => {
                 let body = "The password is deleted, and the computer does not connect by itself any more.";
                 let decision = ask_to_forget(ui, style, &network.name, body);
@@ -404,6 +500,18 @@ impl SettingsWindow {
                     }],
                 };
                 question.show(ui, style).is_some()
+            }
+        }
+    }
+
+    /// Brings up what a new Bluetooth device wants to know.
+    fn follow_pairing(&mut self, ui: &mut Ui) {
+        while let Ok(event) = self.services.pairing.try_recv() {
+            // Everything after a new question belongs to it.
+            self.dialog
+                .take_if(|dialog| matches!(dialog, Dialog::Form(Asked::Pairing(_), _)));
+            if let PairingEvent::Asked(question) = event {
+                self.open_dialog(ui, Ask::Form(Asked::Pairing(question)));
             }
         }
     }
@@ -438,6 +546,7 @@ impl App for SettingsWindow {
         if let Some(problem) = self.services.refresh() {
             self.dialog = Some(Dialog::Problem(problem));
         }
+        self.follow_pairing(ui);
         let style = self.style.style();
         let is_covered = self.dialog.is_some();
         let ask = ui.covered(is_covered, |ui| self.content(ui, &style));

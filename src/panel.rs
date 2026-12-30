@@ -3,6 +3,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     Wifi,
+    Network,
     Bluetooth,
     Appearance,
     Dock,
@@ -15,14 +16,17 @@ pub enum Panel {
     Keyboard,
     DateTime,
     Accessibility,
+    Apps,
     DefaultApps,
     Privacy,
+    Users,
     About,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 16] = [
+    pub const ALL: [Panel; 19] = [
         Panel::Wifi,
+        Panel::Network,
         Panel::Bluetooth,
         Panel::Appearance,
         Panel::Dock,
@@ -35,8 +39,10 @@ impl Panel {
         Panel::Keyboard,
         Panel::DateTime,
         Panel::Accessibility,
+        Panel::Apps,
         Panel::DefaultApps,
         Panel::Privacy,
+        Panel::Users,
         Panel::About,
     ];
 
@@ -44,6 +50,9 @@ impl Panel {
     pub fn name(self) -> &'static str {
         match self {
             Panel::Wifi => "wifi",
+            Panel::Network => "network",
+            Panel::Apps => "apps",
+            Panel::Users => "users",
             Panel::Bluetooth => "bluetooth",
             Panel::Appearance => "appearance",
             Panel::Dock => "dock",
@@ -69,6 +78,9 @@ impl Panel {
     pub fn title(self) -> &'static str {
         match self {
             Panel::Wifi => "Wi-Fi",
+            Panel::Network => "Network",
+            Panel::Apps => "Apps",
+            Panel::Users => "Users",
             Panel::Bluetooth => "Bluetooth",
             Panel::Appearance => "Appearance",
             Panel::Dock => "Dock",
@@ -90,6 +102,9 @@ impl Panel {
     pub fn symbol(self) -> &'static str {
         match self {
             Panel::Wifi => "network-wireless-signal-excellent-symbolic",
+            Panel::Network => "network-wired-symbolic",
+            Panel::Apps => "view-grid-symbolic",
+            Panel::Users => "system-users-symbolic",
             Panel::Bluetooth => "bluetooth-active-symbolic",
             Panel::Appearance => "preferences-desktop-appearance-symbolic",
             Panel::Dock => "view-app-grid-symbolic",

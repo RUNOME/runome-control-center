@@ -10,6 +10,7 @@ use runome_settings_daemon::client::{
 
 use crate::{
     app::Ask,
+    forms::Asked,
     preferences::{Choice, minutes_text},
     services::Services,
 };
@@ -37,9 +38,9 @@ fn network_detail(network: &Network) -> &'static str {
     match network.protection {
         _ if network.is_connected => "Connected",
         Protection::None => "Not protected, others can read along",
-        Protection::Account => "Needs an account, which is not supported yet",
-        Protection::Outdated => "Outdated protection, which is not supported",
         _ if network.is_known => "Saved",
+        Protection::Account => "Account needed",
+        Protection::Outdated => "Outdated protection, others can read along",
         Protection::EncryptedOpen => "No password",
         Protection::Password | Protection::NewPassword => "Password needed",
     }
@@ -84,16 +85,14 @@ pub fn show_wifi(page: &mut Page, services: &mut Services) -> Option<Ask> {
         };
         let first = if network.is_connected { "Disconnect" } else { "Connect" };
         let buttons = [normal(first, WIDE_BUTTON), FORGET];
-        let can_join = network.is_known || !matches!(network.protection, Protection::Account | Protection::Outdated);
-        let shown = match (network.is_known, can_join) {
-            (true, _) => &buttons[..],
-            (false, true) => &buttons[..1],
-            (false, false) => &[],
-        };
+        let shown = if network.is_known { &buttons[..] } else { &buttons[..1] };
         match page.buttons(&network.name, content, shown).filter(|_| !is_busy) {
             Some(0) if network.is_connected => services.wifi.request(WifiRequest::Disconnect),
             Some(0) if network.protection.needs_password() && !network.is_known => {
-                ask = Some(Ask::Password(network.clone()));
+                ask = Some(Ask::Form(Asked::NetworkPassword(network.clone())));
+            }
+            Some(0) if network.protection == Protection::Account && !network.is_known => {
+                ask = Some(Ask::Form(Asked::NetworkAccount(network.clone())));
             }
             Some(0) => services.wifi.request(WifiRequest::Connect(network.clone(), None)),
             Some(_) => ask = Some(Ask::ForgetNetwork(network.clone())),
@@ -112,7 +111,8 @@ fn device_detail(device: &BluetoothDevice) -> &'static str {
 }
 
 pub fn show_bluetooth(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    let link = &mut services.bluetooth;
+    let Services { bluetooth, desk, .. } = services;
+    let link = bluetooth;
     let state = link.state().clone();
     if state.adapter.is_none() {
         page.message(
@@ -165,7 +165,10 @@ pub fn show_bluetooth(page: &mut Page, services: &mut Services) -> Option<Ask> {
         let name = format!("{index} {}", device.name);
         match page.buttons(&name, content, shown).filter(|_| !is_busy) {
             Some(0) if device.is_connected => link.request(BluetoothRequest::Disconnect(device.clone())),
-            Some(0) => link.request(BluetoothRequest::Connect(device.clone())),
+            Some(0) => {
+                ask = (!device.is_paired).then(|| Ask::Pairing(device.name.clone()));
+                link.request(BluetoothRequest::Connect(device.clone(), desk.clone()));
+            }
             Some(_) => ask = Some(Ask::ForgetDevice(device.clone())),
             None => {}
         }

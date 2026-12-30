@@ -1,0 +1,390 @@
+//! What each form asks for and what happens with the answers.
+
+use std::{net::Ipv4Addr, path::PathBuf};
+
+use runome_settings_daemon::client::{
+    pairing::{PairingQuestion, PairingStep},
+    users::{NewUser, User, UsersRequest},
+    wifi::{Account, AccountMethod, Login, Network, NetworkTrust, Protection, WifiRequest},
+    wired::{ManualAddress, WiredDevice, WiredRequest},
+};
+
+use crate::{form::Form, services::Services};
+
+/// The shortest and longest password that most networks allow.
+const PASSWORD_BYTES: std::ops::RangeInclusive<usize> = 8..=63;
+/// A key that is written out instead of a password.
+const KEY_DIGITS: usize = 64;
+/// The lengths of old keys as letters and as digits.
+const OLD_KEY_LETTERS: [usize; 2] = [5, 13];
+const OLD_KEY_DIGITS: [usize; 2] = [10, 26];
+/// The shortest password of a new user.
+const MIN_PASSWORD_LETTERS: usize = 6;
+const MAX_LOGIN_LETTERS: usize = 32;
+const MAX_PREFIX_BITS: u32 = 32;
+
+const PASSWORD: &str = "Password";
+const REPEATED: &str = "Repeat";
+const CURRENT: &str = "Current";
+const NAME: &str = "Full Name";
+const LOGIN: &str = "User Name";
+const KIND: &str = "Account";
+const METHOD: &str = "Method";
+const TRUST: &str = "Trust";
+const DOMAIN: &str = "Domain";
+const CERTIFICATE: &str = "Certificate";
+const ADDRESS_FROM: &str = "Address From";
+const ADDRESS: &str = "Address";
+const GATEWAY: &str = "Gateway";
+const NAME_SERVERS: &str = "DNS";
+const CODE: &str = "Code";
+
+const BY_DOMAIN: usize = 0;
+const BY_CERTIFICATE: usize = 1;
+const MANUAL: usize = 1;
+const ADMIN: usize = 1;
+
+/// What is asked for.
+pub enum Asked {
+    NetworkPassword(Network),
+    NetworkAccount(Network),
+    Address(WiredDevice),
+    NewUser,
+    Rename(User),
+    /// The password of somebody else.
+    UserPassword(User),
+    OwnPassword,
+    Pairing(PairingQuestion),
+}
+
+fn is_hexadecimal(text: &str) -> bool {
+    text.chars().all(|digit| digit.is_ascii_hexdigit())
+}
+
+/// Returns whether a network could accept a password.
+fn is_possible(protection: Protection, password: &str) -> bool {
+    let length = password.len();
+    match protection {
+        Protection::NewPassword => !password.is_empty(),
+        Protection::Outdated => {
+            OLD_KEY_LETTERS.contains(&length) || (OLD_KEY_DIGITS.contains(&length) && is_hexadecimal(password))
+        }
+        _ => PASSWORD_BYTES.contains(&length) || (length == KEY_DIGITS && is_hexadecimal(password)),
+    }
+}
+
+fn is_login(text: &str) -> bool {
+    let is_first = |letter: char| letter.is_ascii_lowercase() || letter == '_';
+    let is_later = |letter: char| is_first(letter) || letter.is_ascii_digit() || letter == '-';
+    text.starts_with(is_first) && text.chars().all(is_later) && text.len() <= MAX_LOGIN_LETTERS
+}
+
+/// Reads an address such as `192.0.2.7/24`.
+fn address(text: &str) -> Option<(Ipv4Addr, u32)> {
+    let (address, bits) = text.trim().split_once('/')?;
+    let bits = bits.parse().ok().filter(|bits| (1..=MAX_PREFIX_BITS).contains(bits))?;
+    Some((address.parse().ok()?, bits))
+}
+
+fn addresses(text: &str) -> Option<Vec<Ipv4Addr>> {
+    let words = text.split([',', ' ']).filter(|word| !word.is_empty());
+    words.map(|word| word.parse().ok()).collect()
+}
+
+fn manual_address(form: &Form) -> Result<ManualAddress, &'static str> {
+    let (address, prefix_bits) = address(form.typed(ADDRESS)).ok_or("The address looks like 192.168.1.7/24.")?;
+    let gateway = form.typed(GATEWAY).trim();
+    let gateway = match gateway {
+        "" => None,
+        _ => Some(gateway.parse().map_err(|_| "The gateway looks like 192.168.1.1.")?),
+    };
+    let name_servers =
+        addresses(form.typed(NAME_SERVERS)).ok_or("DNS servers are addresses with spaces between them.")?;
+    Ok(ManualAddress {
+        address,
+        prefix_bits,
+        gateway,
+        name_servers,
+    })
+}
+
+fn new_password_problem(form: &Form) -> Option<&'static str> {
+    let password = form.typed(PASSWORD);
+    if password.chars().count() < MIN_PASSWORD_LETTERS {
+        Some("The password needs at least 6 letters.")
+    } else if password != form.typed(REPEATED) {
+        Some("Both passwords have to be the same.")
+    } else {
+        None
+    }
+}
+
+fn account(form: &Form) -> Account {
+    let method = if form.chosen(METHOD) == 0 {
+        AccountMethod::Peap
+    } else {
+        AccountMethod::Ttls
+    };
+    let trust = match form.chosen(TRUST) {
+        BY_DOMAIN => NetworkTrust::Domain(form.typed(DOMAIN).trim().to_owned()),
+        BY_CERTIFICATE => NetworkTrust::Certificate(PathBuf::from(form.typed(CERTIFICATE).trim())),
+        _ => NetworkTrust::Anyone,
+    };
+    Account {
+        name: form.typed(LOGIN).trim().to_owned(),
+        password: form.typed(PASSWORD).to_owned(),
+        method,
+        trust,
+    }
+}
+
+fn account_problem(form: &Form) -> Option<&'static str> {
+    let account = account(form);
+    if account.name.is_empty() || account.password.is_empty() {
+        return Some("Enter your user name and password.");
+    }
+    match account.trust {
+        NetworkTrust::Domain(domain) if !domain.contains('.') => {
+            Some("Enter the domain of the company or school, such as example.edu.")
+        }
+        NetworkTrust::Certificate(file) if !file.is_file() => Some("Enter the path of a certificate file."),
+        _ => None,
+    }
+}
+
+fn pairing_form(step: &PairingStep, device: &str) -> Form {
+    let title = "Pair Device";
+    match step {
+        PairingStep::EnterText => {
+            let body = format!("Enter the code of “{device}”. It is often 0000 or 1234.");
+            Form::new(title, body, "Pair").text(CODE, "", "")
+        }
+        PairingStep::EnterNumber => {
+            let body = format!("Enter the number that “{device}” shows.");
+            Form::new(title, body, "Pair").text(CODE, "", "")
+        }
+        PairingStep::Compare(code) => {
+            let body = format!("Does “{device}” show the number {code}?");
+            Form::new(title, body, "Yes")
+        }
+        PairingStep::TypeThere(code) => {
+            let body = format!("Type {code} on “{device}” and press Enter there.");
+            Form::new(title, body, "Done")
+        }
+        PairingStep::Allow => Form::new(title, format!("Pair with “{device}”?"), "Pair"),
+    }
+}
+
+impl Asked {
+    /// Makes the form, where the device is the one that is paired right now.
+    pub fn form(&self, device: &str) -> Form {
+        match self {
+            Asked::NetworkPassword(network) => {
+                let body = if network.protection == Protection::Outdated {
+                    format!("Enter the key of “{}”. Its protection is easy to break.", network.name)
+                } else {
+                    format!("Enter the password for “{}”.", network.name)
+                };
+                Form::new("Password Needed", body, "Connect").secret(PASSWORD)
+            }
+            Asked::NetworkAccount(network) => {
+                let body = format!("Enter your account for “{}”.", network.name);
+                Form::new("Account Needed", body, "Connect")
+                    .text(LOGIN, "", "")
+                    .secret(PASSWORD)
+                    .choice(METHOD, &["Protected EAP (PEAP)", "Tunneled TLS (TTLS)"], 0)
+                    .choice(
+                        TRUST,
+                        &["Known Authorities", "Certificate File", "Any Network (Not Safe)"],
+                        BY_DOMAIN,
+                    )
+                    .text(DOMAIN, "", "example.edu")
+                    .text(CERTIFICATE, "", "/home/…/network.pem")
+            }
+            Asked::Address(device) => {
+                let first = device.addresses.first().map_or("", String::as_str);
+                Form::new(
+                    "Network Address",
+                    format!("How “{}” gets its address.", device.name),
+                    "Apply",
+                )
+                .choice(
+                    ADDRESS_FROM,
+                    &["The Network", "Typed Here"],
+                    usize::from(device.is_manual),
+                )
+                .text(ADDRESS, first, "192.168.1.7/24")
+                .text(GATEWAY, &device.gateway, "192.168.1.1")
+                .text(NAME_SERVERS, &device.name_servers.join(" "), "192.168.1.1")
+            }
+            Asked::NewUser => Form::new("Add User", "The new user can sign in right away.", "Add")
+                .text(NAME, "", "")
+                .text(LOGIN, "", "ada")
+                .choice(KIND, &["Standard", "Administrator"], 0)
+                .secret(PASSWORD)
+                .secret(REPEATED),
+            Asked::Rename(user) => Form::new("Change Name", "", "Change").text(NAME, user.shown_name(), ""),
+            Asked::UserPassword(user) => {
+                let body = format!("Choose a new password for {}.", user.shown_name());
+                Form::new("Change Password", body, "Change")
+                    .secret(PASSWORD)
+                    .secret(REPEATED)
+            }
+            Asked::OwnPassword => Form::new("Change Password", "Enter your current password first.", "Change")
+                .secret(CURRENT)
+                .secret(PASSWORD)
+                .secret(REPEATED),
+            Asked::Pairing(question) => pairing_form(&question.step, device),
+        }
+    }
+
+    /// Hides the lines that do not matter for the other answers.
+    pub fn arrange(&self, form: &mut Form) {
+        match self {
+            Asked::NetworkAccount(_) => {
+                form.show_line(DOMAIN, form.chosen(TRUST) == BY_DOMAIN);
+                form.show_line(CERTIFICATE, form.chosen(TRUST) == BY_CERTIFICATE);
+            }
+            Asked::Address(_) => {
+                for label in [ADDRESS, GATEWAY, NAME_SERVERS] {
+                    form.show_line(label, form.chosen(ADDRESS_FROM) == MANUAL);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Says what has to change before the answers can be used.
+    pub fn problem(&self, form: &Form) -> Option<&'static str> {
+        match self {
+            Asked::NetworkPassword(network) => {
+                let is_ready = is_possible(network.protection, form.typed(PASSWORD));
+                (!is_ready).then_some("The password is not complete yet.")
+            }
+            Asked::NetworkAccount(_) => account_problem(form),
+            Asked::Address(_) if form.chosen(ADDRESS_FROM) == MANUAL => manual_address(form).err(),
+            Asked::Address(_) => None,
+            Asked::NewUser if !is_login(form.typed(LOGIN)) => {
+                Some("A user name has small letters and digits, and starts with a letter.")
+            }
+            Asked::NewUser | Asked::UserPassword(_) => new_password_problem(form),
+            Asked::Rename(_) => form
+                .typed(NAME)
+                .trim()
+                .is_empty()
+                .then_some("The name must not be empty."),
+            Asked::OwnPassword if form.typed(CURRENT).is_empty() => Some("Enter your current password."),
+            Asked::OwnPassword => new_password_problem(form),
+            Asked::Pairing(question) => match question.step {
+                PairingStep::EnterText if form.typed(CODE).is_empty() => Some("Enter the code."),
+                PairingStep::EnterNumber if form.typed(CODE).trim().parse::<u32>().is_err() => {
+                    Some("The code has only digits.")
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Does what the user confirmed.
+    pub fn confirm(&self, form: &Form, services: &mut Services) {
+        let password = || form.typed(PASSWORD).to_owned();
+        match self {
+            Asked::NetworkPassword(network) => {
+                let login = Login::Password(password());
+                services
+                    .wifi
+                    .request(WifiRequest::Connect(network.clone(), Some(login)));
+            }
+            Asked::NetworkAccount(network) => {
+                let login = Login::Account(account(form));
+                services
+                    .wifi
+                    .request(WifiRequest::Connect(network.clone(), Some(login)));
+            }
+            Asked::Address(device) => {
+                let address = (form.chosen(ADDRESS_FROM) == MANUAL).then(|| manual_address(form));
+                let address = address.and_then(Result::ok);
+                services
+                    .wired
+                    .request(WiredRequest::SetAddress(device.clone(), address));
+            }
+            Asked::NewUser => services.users.request(UsersRequest::Create(NewUser {
+                login: form.typed(LOGIN).to_owned(),
+                name: form.typed(NAME).trim().to_owned(),
+                password: password(),
+                is_admin: form.chosen(KIND) == ADMIN,
+            })),
+            Asked::Rename(user) => {
+                let name = form.typed(NAME).trim().to_owned();
+                services.users.request(UsersRequest::Rename(user.clone(), name));
+            }
+            Asked::UserPassword(user) => {
+                let request = UsersRequest::SetPassword(user.clone(), password());
+                services.users.request(request);
+            }
+            Asked::OwnPassword => services.own_password.change(form.typed(CURRENT), form.typed(PASSWORD)),
+            Asked::Pairing(question) => {
+                // The device itself says when its keys were typed.
+                if !matches!(question.step, PairingStep::TypeThere(_)) {
+                    question.accept(form.typed(CODE).to_owned());
+                }
+            }
+        }
+    }
+
+    pub fn cancel(&self) {
+        if let Asked::Pairing(question) = self {
+            question.refuse();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn impossible_passwords_are_not_sent() {
+        assert!(!is_possible(Protection::Password, "1234567"));
+        assert!(is_possible(Protection::Password, "12345678"));
+        assert!(is_possible(Protection::Password, &"a".repeat(KEY_DIGITS)));
+        assert!(!is_possible(Protection::Password, &"z".repeat(KEY_DIGITS)));
+        assert!(is_possible(Protection::NewPassword, "1"));
+        assert!(!is_possible(Protection::NewPassword, ""));
+        assert!(is_possible(Protection::Outdated, "hello") && is_possible(Protection::Outdated, "0123456789"));
+        assert!(!is_possible(Protection::Outdated, "hello-hell"));
+    }
+
+    #[test]
+    fn user_names_work_everywhere() {
+        assert!(["ada", "_x", "ada-2"].into_iter().all(is_login));
+        assert!(!["", "2ada", "Ada", "a b", "-a"].into_iter().any(is_login));
+    }
+
+    #[test]
+    fn addresses_need_their_network() {
+        assert_eq!(address("192.0.2.7/24"), Some((Ipv4Addr::new(192, 0, 2, 7), 24)));
+        for wrong in ["192.0.2.7", "192.0.2.7/33", "192.0.2/24", "192.0.2.7/0"] {
+            assert_eq!(address(wrong), None, "{wrong}");
+        }
+        assert_eq!(addresses("1.1.1.1, 9.9.9.9").map(|list| list.len()), Some(2));
+        assert_eq!(addresses("1.1.1"), None);
+    }
+
+    #[test]
+    fn an_account_needs_a_way_to_know_the_network() {
+        let network = Asked::NetworkAccount(Network::default());
+        assert_eq!(
+            network.problem(&network.form("")),
+            Some("Enter your user name and password.")
+        );
+        let filled = |domain: &str| {
+            Form::new("", "", "")
+                .text(LOGIN, "ada", "")
+                .text(PASSWORD, "secret", "")
+                .text(DOMAIN, domain, "")
+        };
+        assert!(network.problem(&filled("")).is_some());
+        assert_eq!(network.problem(&filled("example.edu")), None);
+    }
+}
