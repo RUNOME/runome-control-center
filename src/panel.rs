@@ -5,6 +5,7 @@ pub enum Panel {
     Wifi,
     Bluetooth,
     Appearance,
+    Dock,
     Notifications,
     Sound,
     Power,
@@ -17,10 +18,11 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 12] = [
+    pub const ALL: [Panel; 13] = [
         Panel::Wifi,
         Panel::Bluetooth,
         Panel::Appearance,
+        Panel::Dock,
         Panel::Notifications,
         Panel::Sound,
         Panel::Power,
@@ -38,6 +40,7 @@ impl Panel {
             Panel::Wifi => "wifi",
             Panel::Bluetooth => "bluetooth",
             Panel::Appearance => "appearance",
+            Panel::Dock => "dock",
             Panel::Notifications => "notifications",
             Panel::Sound => "sound",
             Panel::Power => "power",
@@ -59,6 +62,7 @@ impl Panel {
             Panel::Wifi => "Wi-Fi",
             Panel::Bluetooth => "Bluetooth",
             Panel::Appearance => "Appearance",
+            Panel::Dock => "Dock",
             Panel::Notifications => "Notifications",
             Panel::Sound => "Sound",
             Panel::Power => "Power",
@@ -76,6 +80,7 @@ impl Panel {
             Panel::Wifi => "network-wireless-signal-excellent-symbolic",
             Panel::Bluetooth => "bluetooth-active-symbolic",
             Panel::Appearance => "preferences-desktop-appearance-symbolic",
+            Panel::Dock => "view-app-grid-symbolic",
             Panel::Notifications => "preferences-system-notifications-symbolic",
             Panel::Sound => "audio-volume-high-symbolic",
             Panel::Power => "battery-level-50-symbolic",

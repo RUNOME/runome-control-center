@@ -206,6 +206,10 @@ impl SettingsWindow {
                 Panel::Wifi => devices::show_wifi(&mut page, services),
                 Panel::Bluetooth => devices::show_bluetooth(&mut page, services),
                 Panel::Appearance => preferences::show_appearance(&mut page, services, thumbnails),
+                Panel::Dock => {
+                    preferences::show_dock(&mut page, services);
+                    None
+                }
                 Panel::Notifications => {
                     preferences::show_notifications(&mut page, services);
                     None
