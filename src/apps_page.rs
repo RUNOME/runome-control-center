@@ -72,6 +72,7 @@ impl AppsPage {
         };
         page.group("", 1);
         let content = RowContent {
+            icon: Some(&app.icon),
             title: &app.name,
             subtitle: &app.id,
             ..RowContent::default()
@@ -110,7 +111,7 @@ impl AppsPage {
             self.apps.search(self.search.text())
         };
         if found.is_empty() {
-            page.message("Nothing Found", "No application fits the search.");
+            page.message("edit-find-symbolic", "Nothing Found", "No application fits the search.");
             return;
         }
         page.group("Installed", found.len());
@@ -118,8 +119,8 @@ impl AppsPage {
             let app = &self.apps.apps()[position];
             // Two applications can have the same name.
             let content = RowContent {
+                icon: Some(&app.icon),
                 title: &app.name,
-                subtitle: &app.id,
                 ..RowContent::default()
             };
             if page.choice(content, "") {

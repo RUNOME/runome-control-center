@@ -2,21 +2,32 @@
 
 mod about;
 mod app;
+mod appearance;
 mod apps_page;
+mod choice;
 mod date_time;
 mod default_apps;
 mod devices;
 mod displays;
+mod dock;
 mod form;
 mod forms;
+mod hardware;
+mod keyboard;
 mod layouts;
 mod network_page;
 mod own_password;
 mod panel;
+mod pointers;
+mod power;
 mod preferences;
 mod privacy;
+mod screen_model;
+mod search;
 mod services;
+mod sidebar;
 mod users_page;
+mod wallpapers;
 
 use std::{env, process::ExitCode};
 
@@ -52,7 +63,7 @@ fn main() -> ExitCode {
     };
     let options = WindowOptions {
         app_id: "org.runome.Settings",
-        size: Size::new(860.0, 640.0),
+        size: Size::new(980.0, 680.0),
         min_size: Size::new(620.0, 380.0),
     };
     match run(options, |waker| SettingsWindow::new(&waker, panel)) {

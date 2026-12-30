@@ -28,23 +28,31 @@ impl Panel {
         Panel::Wifi,
         Panel::Network,
         Panel::Bluetooth,
-        Panel::Appearance,
-        Panel::Dock,
-        Panel::Multitasking,
-        Panel::Notifications,
+        Panel::Displays,
         Panel::Sound,
         Panel::Power,
-        Panel::Displays,
-        Panel::Mouse,
-        Panel::Keyboard,
-        Panel::DateTime,
-        Panel::Accessibility,
+        Panel::Multitasking,
+        Panel::Appearance,
+        Panel::Dock,
         Panel::Apps,
         Panel::DefaultApps,
+        Panel::Notifications,
+        Panel::Mouse,
+        Panel::Keyboard,
+        Panel::Accessibility,
         Panel::Privacy,
         Panel::Users,
+        Panel::DateTime,
         Panel::About,
     ];
+
+    /// Returns whether a line separates it from the pages above.
+    pub fn starts_group(self) -> bool {
+        matches!(
+            self,
+            Panel::Displays | Panel::Apps | Panel::Mouse | Panel::Accessibility
+        )
+    }
 
     /// Returns the word for the command line.
     pub fn name(self) -> &'static str {

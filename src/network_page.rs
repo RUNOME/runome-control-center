@@ -49,6 +49,7 @@ fn show_device(page: &mut Page, services: &mut Services, device: &WiredDevice) -
         symbol: Some("network-wired-symbolic"),
         title: "Connection",
         subtitle: &state,
+        ..RowContent::default()
     };
     if page.switch(content, device.is_connected) && !services.wired.is_busy() {
         let request = if device.is_connected {
@@ -84,7 +85,7 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let state = services.wired.state().clone();
     if state.devices.is_empty() && state.tunnels.is_empty() {
         let text = "There is no network card for a cable, or NetworkManager does not run.";
-        page.message("No Wired Network", text);
+        page.message("network-wired-disconnected-symbolic", "No Wired Network", text);
         return None;
     }
     let mut ask = None;

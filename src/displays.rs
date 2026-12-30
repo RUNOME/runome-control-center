@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use rlibadwaita::widgets::{Answer, ButtonKind, Page, Question, RowContent, Style};
 use rtk::{
     Align, Rect, Size,
-    window::{Screen, ScreenMode, Ui},
+    window::{CursorIcon, Id, Screen, ScreenMode, Ui},
 };
 use runome_settings_daemon::{
     Settings,
@@ -14,7 +14,7 @@ use runome_settings_daemon::{
 
 use crate::{
     app::Ask,
-    preferences::{scale_text, scales},
+    choice::{scale_text, scales},
     services::Services,
 };
 
@@ -236,13 +236,54 @@ fn preview_places(screens: &[Screen], area: Rect) -> Vec<Rect> {
     screens.iter().map(place).collect()
 }
 
-fn draw_preview(page: &mut Page, screens: &[Screen], main: &str) {
+/// Returns the side of the main screen where another one lies.
+fn side_of(main: Rect, other: Rect) -> Side {
+    let (x, y) = (other.center().x - main.center().x, other.center().y - main.center().y);
+    // Two wide screens above each other are closer than next to each other.
+    let is_beside = x.abs() / (main.width + other.width) > y.abs() / (main.height + other.height);
+    match (is_beside, x < 0.0, y < 0.0) {
+        (true, true, _) => Side::Left,
+        (true, false, _) => Side::Right,
+        (false, _, true) => Side::Above,
+        (false, _, false) => Side::Below,
+    }
+}
+
+/// Draws all screens and returns the one the user dragged with its new side.
+fn show_arrangement(
+    page: &mut Page,
+    screens: &[Screen],
+    main: &str,
+    dragged_from: &mut Option<rtk::Point>,
+) -> Option<(String, Side)> {
+    let mut moved = None;
     let area = page.space(PREVIEW_HEIGHT);
     let palette = page.style.palette;
     page.ui.canvas.fill_rounded(area, PREVIEW_RADIUS, palette.card);
     let places = preview_places(screens, area.inset(PREVIEW_PADDING));
+    let main_place = screens.iter().zip(&places).find(|(screen, _)| screen.name == main);
+    let main_place = main_place.map(|(_, place)| *place).unwrap_or_default();
     for (screen, place) in screens.iter().zip(places) {
         let is_main = screen.name == main;
+        let mut place = place;
+        if !is_main {
+            let response = page.ui.sense(Id::new(("screen", &screen.name)), place);
+            if let Some((at, _)) = response.pressed {
+                *dragged_from = Some(at);
+            }
+            if response.is_hovered || response.is_held {
+                page.ui.set_cursor(CursorIcon::Grab);
+            }
+            let held = (response.is_held || response.is_released).then_some(*dragged_from);
+            if let Some((start, at)) = held.flatten().zip(page.ui.input.pointer) {
+                place.x += at.x - start.x;
+                place.y += at.y - start.y;
+            }
+            let side = side_of(main_place, place);
+            if response.is_released && side != screen_side(screens, screen, main) {
+                moved = Some((screen.name.clone(), side));
+            }
+        }
         let (fill, ink) = if is_main {
             (palette.accent, palette.accent_text)
         } else {
@@ -261,6 +302,14 @@ fn draw_preview(page: &mut Page, screens: &[Screen], main: &str) {
         };
         page.ui.text.draw(page.ui.canvas, label, place, style);
     }
+    page.note("Drag a screen to the side of the main one where it stands on your desk.");
+    moved
+}
+
+/// Returns the side of the main screen where a screen is now.
+fn screen_side(screens: &[Screen], screen: &Screen, main: &str) -> Side {
+    let main = screens.iter().find(|known| known.name == main);
+    side_of(main.map(|main| main.area).unwrap_or_default(), screen.area)
 }
 
 fn row(title: &str) -> RowContent<'_> {
@@ -298,7 +347,7 @@ fn show_screen(page: &mut Page, screen: &Screen, settings: &Settings, main: &str
     asked
 }
 
-pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
+pub fn show_displays(page: &mut Page, services: &mut Services, dragged_from: &mut Option<rtk::Point>) -> Option<Ask> {
     const SCREEN_ROWS: usize = 4;
     let screens = page.ui.input.screens.clone();
     let settings = services.settings.settings().clone();
@@ -306,7 +355,12 @@ pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let has_several = screens.len() > 1;
     let mut asked = None;
     if has_several {
-        draw_preview(page, &screens, main);
+        let moved = show_arrangement(page, &screens, main, dragged_from);
+        if let Some((name, side)) = moved {
+            services
+                .settings
+                .change(|settings| change_screen(&mut settings.screens, &name, |screen| screen.side = side));
+        }
     }
     if has_several {
         page.group("", 1);
@@ -419,6 +473,16 @@ mod tests {
         assert_eq!(main_screen(&screens(), &choices), "eDP-1");
         change_screen(&mut choices, "DP-1", |screen| screen.is_main = true);
         assert_eq!(main_screen(&screens(), &choices), "DP-1");
+    }
+
+    #[test]
+    fn a_dragged_screen_goes_to_the_nearest_side() {
+        let main = Rect::new(100.0, 100.0, 160.0, 90.0);
+        let at = |x: f32, y: f32| side_of(main, Rect::new(x, y, 160.0, 90.0));
+        assert_eq!(at(-60.0, 90.0), Side::Left);
+        assert_eq!(at(270.0, 120.0), Side::Right);
+        assert_eq!(at(130.0, 5.0), Side::Above);
+        assert_eq!(at(150.0, 180.0), Side::Below);
     }
 
     #[test]

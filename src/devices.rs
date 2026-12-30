@@ -1,24 +1,24 @@
-//! The pages for Wi-Fi, Bluetooth, sound and power.
+//! The pages for Wi-Fi, Bluetooth and sound.
+
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+};
 
 use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
 use runome_settings_daemon::client::{
-    battery::BatteryState,
     bluetooth::{BluetoothDevice, BluetoothRequest},
     sound::{Direction, Level, SoundDevice},
     wifi::{Network, Protection, WifiRequest},
 };
 
-use crate::{
-    app::Ask,
-    forms::Asked,
-    preferences::{Choice, minutes_text},
-    services::Services,
-};
+use tracing::warn;
+
+use crate::{app::Ask, forms::Asked, services::Services};
 
 const WIDE_BUTTON: f32 = 104.0;
 const NARROW_BUTTON: f32 = 78.0;
-const SECONDS_PER_MINUTE: i64 = 60;
-const MINUTES_PER_HOUR: i64 = 60;
 
 fn normal(label: &str, width: f32) -> RowButton<'_> {
     RowButton {
@@ -49,7 +49,11 @@ fn network_detail(network: &Network) -> &'static str {
 pub fn show_wifi(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let state = services.wifi.state().clone();
     if !state.has_card {
-        page.message("No Wi-Fi", "There is no wireless card, or NetworkManager does not run.");
+        page.message(
+            "network-wireless-offline-symbolic",
+            "No Wi-Fi",
+            "There is no wireless card, or NetworkManager does not run.",
+        );
         return None;
     }
     page.group("", 1);
@@ -82,6 +86,7 @@ pub fn show_wifi(page: &mut Page, services: &mut Services) -> Option<Ask> {
             symbol: Some(network.symbol()),
             title: &network.name,
             subtitle: network_detail(network),
+            ..RowContent::default()
         };
         let first = if network.is_connected { "Disconnect" } else { "Connect" };
         let buttons = [normal(first, WIDE_BUTTON), FORGET];
@@ -116,6 +121,7 @@ pub fn show_bluetooth(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let state = link.state().clone();
     if state.adapter.is_none() {
         page.message(
+            "bluetooth-disabled-symbolic",
             "No Bluetooth",
             "There is no Bluetooth adapter, or its service does not run.",
         );
@@ -157,6 +163,7 @@ pub fn show_bluetooth(page: &mut Page, services: &mut Services) -> Option<Ask> {
             symbol: Some(device.symbol()),
             title: &device.name,
             subtitle: device_detail(device),
+            ..RowContent::default()
         };
         let first = if device.is_connected { "Disconnect" } else { "Connect" };
         let buttons = [normal(first, WIDE_BUTTON), FORGET];
@@ -191,6 +198,11 @@ fn show_direction(page: &mut Page, direction: Direction, level: Level, devices: 
     let mut change = None;
     page.group(title, 2 + devices.len());
     let content = RowContent {
+        symbol: Some(match direction {
+            Direction::Output => level.symbol(),
+            Direction::Input if level.is_muted => "microphone-disabled-symbolic",
+            Direction::Input => "audio-input-microphone-symbolic",
+        }),
         title: volume_name,
         ..RowContent::default()
     };
@@ -216,11 +228,41 @@ fn show_direction(page: &mut Page, direction: Direction, level: Level, devices: 
     change
 }
 
+/// Lets the user hear which speaker is where, if the usual sounds are installed.
+fn show_speaker_test(page: &mut Page) {
+    const PLAYER: &str = "/usr/bin/pw-play";
+    const SOUNDS: [&str; 2] = [
+        "/usr/share/sounds/freedesktop/stereo/audio-channel-front-left.oga",
+        "/usr/share/sounds/freedesktop/stereo/audio-channel-front-right.oga",
+    ];
+    if ![PLAYER, SOUNDS[0], SOUNDS[1]]
+        .iter()
+        .all(|file| Path::new(file).exists())
+    {
+        return;
+    }
+    page.group("", 1);
+    let content = RowContent {
+        title: "Test Speakers",
+        ..RowContent::default()
+    };
+    let buttons = [normal("Left", NARROW_BUTTON), normal("Right", NARROW_BUTTON)];
+    if let Some(side) = page.buttons("speakers", content, &buttons) {
+        let mut player = Command::new(PLAYER);
+        match player.arg(SOUNDS[side]).stdin(Stdio::null()).spawn() {
+            // Waiting for it keeps the list of processes clean once it ends.
+            Ok(mut child) => drop(thread::spawn(move || child.wait())),
+            Err(error) => warn!(%error, "The test sound cannot be played"),
+        }
+    }
+}
+
 pub fn show_sound(page: &mut Page, services: &mut Services) {
     let sound = &mut services.sound;
     let state = sound.state().clone();
     if state.speaker.is_none() && state.microphone.is_none() {
         page.message(
+            "audio-volume-muted-symbolic",
             "No Sound",
             "There is no sound device, or the sound service does not run.",
         );
@@ -234,6 +276,7 @@ pub fn show_sound(page: &mut Page, services: &mut Services) {
             None => {}
         }
     }
+    show_speaker_test(page);
     if let Some(level) = state.microphone {
         match show_direction(page, Direction::Input, level, &state.inputs) {
             Some(SoundChange::Volume(volume)) => sound.set_microphone_volume(volume),
@@ -241,83 +284,5 @@ pub fn show_sound(page: &mut Page, services: &mut Services) {
             Some(SoundChange::Device(device)) => sound.use_device(Direction::Input, &device),
             None => {}
         }
-    }
-}
-
-fn battery_text(battery: BatteryState) -> String {
-    let minutes = battery.seconds_left / SECONDS_PER_MINUTE;
-    let time = format!("{}:{:02}", minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR);
-    match (battery.is_full, battery.is_charging, minutes > 0) {
-        (true, ..) => "Full".to_owned(),
-        (false, true, true) => format!("{time} until full"),
-        (false, true, false) => "Charging".to_owned(),
-        (false, false, true) => format!("{time} left"),
-        (false, false, false) => "In use".to_owned(),
-    }
-}
-
-pub fn show_power(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    if let Some(battery) = *services.battery.state() {
-        page.group("Battery", 1);
-        let content = RowContent {
-            title: "Charge",
-            subtitle: &battery_text(battery),
-            ..RowContent::default()
-        };
-        page.value(content, &format!("{:.0}%", battery.percent));
-    }
-    let modes = services.power_modes.state().clone();
-    if !modes.available.is_empty() {
-        page.group("Power Mode", modes.available.len());
-        for mode in modes.available {
-            let content = RowContent {
-                symbol: Some(mode.symbol()),
-                title: mode.name(),
-                ..RowContent::default()
-            };
-            if page.option(content, modes.active == Some(mode)) {
-                services.power_modes.request(mode);
-            }
-        }
-    }
-    let settings = services.settings.settings();
-    let mut ask = None;
-    page.group("When Nobody Uses the Computer", 2);
-    let lock = RowContent {
-        title: "Lock the Screen",
-        ..RowContent::default()
-    };
-    if page.choice(lock, &minutes_text(settings.lock_after_minutes)) {
-        ask = Some(Ask::Choose(Choice::LockAfter));
-    }
-    let sleep = RowContent {
-        title: "Go to Sleep",
-        ..RowContent::default()
-    };
-    if page.choice(sleep, &minutes_text(settings.suspend_after_minutes)) {
-        ask = Some(Ask::Choose(Choice::SuspendAfter));
-    }
-    ask
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_battery_says_how_long_it_lasts() {
-        let battery = BatteryState {
-            percent: 50.0,
-            is_charging: false,
-            is_full: false,
-            seconds_left: 5400,
-        };
-        assert_eq!(battery_text(battery), "1:30 left");
-        let charging = BatteryState {
-            is_charging: true,
-            seconds_left: 0,
-            ..battery
-        };
-        assert_eq!(battery_text(charging), "Charging");
     }
 }

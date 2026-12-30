@@ -60,7 +60,7 @@ pub fn show(page: &mut Page, services: &Services, apps: &[App]) -> Option<Ask> {
     let permissions = services.permissions.state();
     if permissions.is_empty() {
         let text = "Programs that ask for the camera, the location or screenshots appear here.";
-        page.message("No Permissions Yet", text);
+        page.message("preferences-system-privacy-symbolic", "No Permissions Yet", text);
         return None;
     }
     let mut ask = None;

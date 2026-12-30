@@ -83,7 +83,7 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let users = services.users.state().clone();
     if users.is_empty() {
         let text = "The service for users does not run. It is part of the package accountsservice.";
-        page.message("No Users", text);
+        page.message("system-users-symbolic", "No Users", text);
         return None;
     }
     let admin_count = users.iter().filter(|user| user.is_admin).count();

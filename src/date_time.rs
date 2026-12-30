@@ -5,7 +5,7 @@ use std::fs;
 use rlibadwaita::widgets::{Page, RowContent};
 use runome_settings_daemon::client::date_time::DateTimeRequest;
 
-use crate::{app::Ask, preferences::Choice, services::Services};
+use crate::{app::Ask, choice::Choice, services::Services};
 
 const ZONES_FILE: &str = "/usr/share/zoneinfo/tzdata.zi";
 /// Names the file has for old programs only.

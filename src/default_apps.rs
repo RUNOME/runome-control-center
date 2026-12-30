@@ -65,6 +65,7 @@ impl Role {
 pub struct Candidate {
     pub id: String,
     pub name: String,
+    icon: String,
 }
 
 /// The applications for every use, the usual one first.
@@ -80,6 +81,7 @@ impl DefaultApps {
             let named = fitting.map(|app| Candidate {
                 id: app.id.clone(),
                 name: app.name.clone(),
+                icon: app.icon.clone(),
             });
             named.collect()
         };
@@ -93,6 +95,7 @@ impl DefaultApps {
         page.group("", self.roles.len());
         for (role, candidates) in &self.roles {
             let content = RowContent {
+                icon: candidates.first().map(|app| app.icon.as_str()),
                 title: role.title(),
                 ..RowContent::default()
             };

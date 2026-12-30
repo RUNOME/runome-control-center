@@ -10,8 +10,8 @@ use rlibadwaita::widgets::{
     ScrollArea, Style, StyleWatch, Thumbnails,
 };
 use rtk::{
-    Color, Rect,
-    window::{App, Id, Keysym, Modifiers, Ui, Waker},
+    Color, Point, Rect,
+    window::{App, Keysym, Modifiers, Ui, Waker},
 };
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
@@ -24,30 +24,28 @@ use runome_settings_daemon::client::{
 
 use crate::{
     about::Computer,
+    appearance::{self, Backgrounds},
     apps_page::AppsPage,
+    choice::{Choice, Installed},
     date_time,
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     displays::{self, KeepQuestion, ScreenChoice},
+    dock,
     form::{Form, FormEvent},
     forms::Asked,
-    network_page,
+    hardware::Pointers,
+    keyboard, network_page,
     panel::Panel,
-    preferences::{self, Choice, Installed},
-    privacy,
+    pointers::{self, TestPlace},
+    power, preferences, privacy,
     services::Services,
+    sidebar::Sidebar,
     users_page,
 };
 
 const NO_PICTURE: &str = "This file is not a picture that can be shown.";
-const SIDEBAR_WIDTH: f32 = 220.0;
-const HEADER_HEIGHT: f32 = 46.0;
-const ITEM_HEIGHT: f32 = 38.0;
-const ITEM_RADIUS: f32 = 8.0;
-const PADDING: f32 = 8.0;
-const ICON_SIZE: f32 = 16.0;
-/// The space on both sides of a symbol in the list of pages.
-const ICON_GAP: f32 = 12.0;
+const SIDEBAR_WIDTH: f32 = 240.0;
 
 /// What a page needs from the user before it can go on.
 pub enum Ask {
@@ -100,9 +98,13 @@ pub struct SettingsWindow {
     paired_name: String,
     panel: Panel,
     scroll: ScrollArea,
-    sidebar_scroll: ScrollArea,
-    /// The page whose name was brought into view last.
-    revealed: Option<Panel>,
+    sidebar: Sidebar,
+    pointers: Pointers,
+    test_place: TestPlace,
+    /// Found when its page is shown.
+    backgrounds: Option<Backgrounds>,
+    /// Where a screen was taken to put it elsewhere.
+    dragged_from: Option<Point>,
     /// How tall the page was when it was last drawn.
     page_height: f32,
     dialog: Option<Dialog>,
@@ -170,8 +172,11 @@ impl SettingsWindow {
             paired_name: String::new(),
             panel,
             scroll: ScrollArea::default(),
-            sidebar_scroll: ScrollArea::default(),
-            revealed: None,
+            sidebar: Sidebar::default(),
+            pointers: Pointers::default(),
+            test_place: TestPlace::default(),
+            backgrounds: None,
+            dragged_from: None,
             page_height: 0.0,
             dialog: None,
         })
@@ -189,57 +194,27 @@ impl SettingsWindow {
     }
 
     fn follow_keys(&mut self, ui: &mut Ui) {
-        let position = Panel::ALL.iter().position(|panel| *panel == self.panel).unwrap_or(0);
-        let count = Panel::ALL.len();
+        let panels = self.panels();
+        let position = panels.iter().position(|panel| *panel == self.panel).unwrap_or(0);
+        let count = panels.len();
         if ui.shortcut(Modifiers::CTRL, Keysym::Page_Down) {
-            self.open(ui, Panel::ALL[(position + 1) % count]);
+            self.open(ui, panels[(position + 1) % count]);
         }
         if ui.shortcut(Modifiers::CTRL, Keysym::Page_Up) {
-            self.open(ui, Panel::ALL[(position + count - 1) % count]);
+            self.open(ui, panels[(position + count - 1) % count]);
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, style: &Style, area: Rect) {
-        ui.canvas.fill(area, style.palette.window);
-        let edge = Rect::new(area.right() - 1.0, area.y, 1.0, area.height);
-        let (title, list) = area.split_top(HEADER_HEIGHT);
-        let title_style = style.bold().align(rtk::Align::Center);
-        ui.text.draw(ui.canvas, "Settings", title, title_style);
-        let mut chosen = None;
-        let height = Panel::ALL.len() as f32 * ITEM_HEIGHT + PADDING;
-        let panel = self.panel;
-        if self.revealed.replace(panel) != Some(panel) {
-            let position = Panel::ALL.iter().position(|item| *item == panel).unwrap_or(0);
-            let top = position as f32 * ITEM_HEIGHT;
-            self.sidebar_scroll.reveal(top, ITEM_HEIGHT + PADDING, list.height);
-        }
-        self.sidebar_scroll.show(ui, style, list, height, |ui, content| {
-            for (index, item) in Panel::ALL.into_iter().enumerate() {
-                let y = content.y + index as f32 * ITEM_HEIGHT;
-                let row = Rect::new(content.x + PADDING, y, content.width - PADDING * 2.0, ITEM_HEIGHT - 2.0);
-                let response = ui.control(Id::new(("panel", index)), row);
-                let at_rest = if item == panel {
-                    style.palette.control
-                } else {
-                    Color::TRANSPARENT
-                };
-                let color = style.control_color(response, at_rest);
-                ui.canvas.fill_rounded(row, ITEM_RADIUS, color);
-                style.focus_ring(ui, response, row, ITEM_RADIUS);
-                let icon = Rect::new(row.x + ICON_GAP, row.y, ICON_SIZE, row.height);
-                style.symbol(ui, item.symbol(), icon, style.palette.text);
-                let text_x = icon.right() + ICON_GAP;
-                let text = Rect::new(text_x, row.y, row.right() - text_x, row.height);
-                ui.text.draw(ui.canvas, item.title(), text, style.text());
-                if response.is_clicked {
-                    chosen = Some(item);
-                }
-            }
-        });
-        ui.canvas.fill(edge, style.palette.popover_border);
-        if let Some(panel) = chosen {
-            self.open(ui, panel);
-        }
+    /// Lists the pages for what this computer has.
+    fn panels(&self) -> Vec<Panel> {
+        let has_what_it_needs = |panel: &Panel| match panel {
+            Panel::Wifi => self.services.wifi.state().has_card,
+            Panel::Bluetooth => self.services.bluetooth.state().adapter.is_some(),
+            _ => true,
+        };
+        let mut panels = Panel::ALL.to_vec();
+        panels.retain(|panel| has_what_it_needs(panel) || *panel == self.panel);
+        panels
     }
 
     /// Draws the chosen page and returns what it asks for.
@@ -254,8 +229,18 @@ impl SettingsWindow {
             panel,
             scroll,
             page_height,
+            pointers,
+            test_place,
+            backgrounds,
+            dragged_from,
             ..
         } = self;
+        if matches!(panel, Panel::Mouse | Panel::Multitasking) {
+            *pointers = Pointers::read();
+        }
+        if *panel == Panel::Mouse {
+            test_place.take_scroll(ui, area);
+        }
         let shown_height = *page_height;
         let (ask, height) = scroll.show(ui, style, area, shown_height, |ui, content| {
             let mut page = Page::new(ui, style, content);
@@ -265,35 +250,38 @@ impl SettingsWindow {
                 Panel::Users => users_page::show(&mut page, services),
                 Panel::Apps => apps_page.get_or_insert_with(AppsPage::load).show(&mut page, services),
                 Panel::Bluetooth => devices::show_bluetooth(&mut page, services),
-                Panel::Appearance => preferences::show_appearance(&mut page, services, thumbnails),
+                Panel::Appearance => {
+                    let backgrounds = backgrounds.get_or_insert_with(Backgrounds::load);
+                    appearance::show(&mut page, services, thumbnails, backgrounds)
+                }
                 Panel::Dock => {
-                    preferences::show_dock(&mut page, services);
+                    dock::show(&mut page, services);
                     None
                 }
                 Panel::Notifications => {
-                    preferences::show_notifications(&mut page, services);
+                    preferences::show_notifications(&mut page, services, installed);
                     None
                 }
                 Panel::Sound => {
                     devices::show_sound(&mut page, services);
                     None
                 }
-                Panel::Power => devices::show_power(&mut page, services),
+                Panel::Power => power::show(&mut page, services),
                 Panel::Displays => {
-                    let ask = displays::show_displays(&mut page, services);
+                    let ask = displays::show_displays(&mut page, services, dragged_from);
                     ask.or(date_time::show_night_light(&mut page, services))
                 }
                 Panel::DateTime => date_time::show(&mut page, services),
                 Panel::Multitasking => {
-                    preferences::show_multitasking(&mut page, services);
+                    preferences::show_multitasking(&mut page, services, *pointers);
                     None
                 }
                 Panel::Accessibility => preferences::show_accessibility(&mut page, services),
                 Panel::Mouse => {
-                    preferences::show_mouse(&mut page, services);
+                    pointers::show(&mut page, services, *pointers, test_place);
                     None
                 }
-                Panel::Keyboard => preferences::show_keyboard(&mut page, services, installed),
+                Panel::Keyboard => keyboard::show(&mut page, services, installed),
                 Panel::DefaultApps => default_apps.get_or_insert_with(DefaultApps::load).show(&mut page),
                 Panel::Privacy => privacy::show(&mut page, services, &installed.apps),
                 Panel::About => {
@@ -518,7 +506,10 @@ impl SettingsWindow {
 
     fn content(&mut self, ui: &mut Ui, style: &Style) -> Option<Ask> {
         let (sidebar, rest) = ui.area.split_left(SIDEBAR_WIDTH);
-        self.sidebar(ui, style, sidebar);
+        let panels = self.panels();
+        if let Some(panel) = self.sidebar.show(ui, style, sidebar, &panels, self.panel) {
+            self.open(ui, panel);
+        }
         let (header, page) = HeaderBar::new(ui, style, rest, true);
         header.finish(ui, style, self.panel.title(), None);
         let ask = self.page(ui, style, page);

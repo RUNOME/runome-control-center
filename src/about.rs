@@ -44,6 +44,55 @@ fn processor() -> Option<String> {
     value_of(&fs::read_to_string("/proc/cpuinfo").ok()?, "model name", ':')
 }
 
+/// Returns the name of a device in the list of all devices for computers.
+fn device_name(list: &str, vendor: &str, device: &str) -> Option<String> {
+    let mut lines = list.lines().skip_while(|line| !line.starts_with(vendor));
+    let vendor_name = lines.next()?.strip_prefix(vendor)?.trim();
+    let devices = lines.take_while(|line| line.starts_with('\t') || line.starts_with('#'));
+    let name = devices
+        .filter(|line| !line.starts_with("\t\t"))
+        .find_map(|line| line.trim_start().strip_prefix(device))?;
+    // The name people know stands in brackets after the one of the chip.
+    let known = |name: &str| {
+        let inside = name.split_once('[').and_then(|(_, rest)| rest.split_once(']'));
+        let name = inside.map_or(name.trim(), |(known, _)| known);
+        name.trim_end_matches(" Corporation").to_owned()
+    };
+    Some(format!("{} {}", known(vendor_name), known(name)))
+}
+
+/// Lists the graphics cards, one name for each.
+fn graphics() -> Option<String> {
+    let list = fs::read("/usr/share/hwdata/pci.ids").ok()?;
+    let list = String::from_utf8_lossy(&list);
+    let mut names = Vec::new();
+    for card in fs::read_dir("/sys/class/drm").ok()?.flatten() {
+        let id = |name: &str| {
+            let text = fs::read_to_string(card.path().join("device").join(name)).ok()?;
+            Some(text.trim().trim_start_matches("0x").to_owned())
+        };
+        let name = id("vendor").zip(id("device"));
+        let name = name.and_then(|(vendor, device)| device_name(&list, &vendor, &device));
+        names.extend(name.filter(|name| !names.contains(name)));
+    }
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+/// Returns what the maker calls this computer.
+fn model() -> Option<String> {
+    let read = |name: &str| {
+        let text = fs::read_to_string(format!("/sys/class/dmi/id/{name}")).ok()?;
+        let text = text.trim().to_owned();
+        // Makers of single parts leave these fields as they were.
+        (!text.is_empty() && !text.contains("O.E.M.") && !text.starts_with("System ")).then_some(text)
+    };
+    // Lenovo keeps the name people know in the field for the version.
+    let is_lenovo = read("sys_vendor").is_some_and(|maker| maker.eq_ignore_ascii_case("lenovo"));
+    let name = read(if is_lenovo { "product_version" } else { "product_name" })?;
+    let maker = read("sys_vendor").filter(|maker| !name.starts_with(maker.as_str()));
+    Some(maker.map_or(name.clone(), |maker| format!("{maker} {name}")))
+}
+
 fn system_name() -> Option<String> {
     value_of(&fs::read_to_string("/etc/os-release").ok()?, "PRETTY_NAME", '=')
 }
@@ -65,7 +114,9 @@ impl Computer {
         Self {
             hardware: known(vec![
                 ("Device Name", Some(kernel.nodename().to_string_lossy().into_owned())),
+                ("Model", model()),
                 ("Processor", processor()),
+                ("Graphics", graphics()),
                 ("Memory", memory()),
                 ("Disk", disk()),
             ]),
@@ -104,6 +155,15 @@ mod tests {
             Some("A CPU")
         );
         assert_eq!(value_of(release, "ID", '='), None);
+    }
+
+    #[test]
+    fn graphics_cards_have_the_name_on_the_box() {
+        let list = "8086  Intel Corporation\n\t0001  Other\n10de  NVIDIA Corporation\n\t1401  GM206 [GeForce GTX 960]\n\t\t1043 8520  Strix\n\
+            \t1402  GM206 [GeForce GTX 950]\n10df  Emulex\n\t1403  Else\n";
+        let name = device_name(list, "10de", "1402");
+        assert_eq!(name.as_deref(), Some("NVIDIA GeForce GTX 950"));
+        assert_eq!(device_name(list, "10de", "1403"), None);
     }
 
     #[test]
