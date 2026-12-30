@@ -316,7 +316,9 @@ impl SettingsWindow {
             Some(Dialog::ScreenChooser(choice, chooser)) => match chooser.show(ui, style) {
                 Some(ChooserEvent::Chosen(position)) => {
                     let before = services.settings.settings().screens.clone();
-                    services.settings.change(|settings| choice.apply(settings, position));
+                    services
+                        .settings
+                        .change(|settings| choice.apply(settings, &ui.input.screens, position));
                     let is_risky = choice.is_risky() && services.settings.settings().screens != before;
                     if is_risky {
                         self.dialog = Some(Dialog::KeepScreens(KeepQuestion::new(before, ui.input.now)));

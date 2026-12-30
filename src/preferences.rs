@@ -74,7 +74,7 @@ pub fn scale_text(percent: u32) -> String {
     }
 }
 
-fn scales() -> Vec<u32> {
+pub fn scales() -> Vec<u32> {
     let steps = (MIN_SCALE_PERCENT..=MAX_SCALE_PERCENT).step_by(SCALE_STEP_PERCENT);
     std::iter::once(AUTOMATIC_SCALE).chain(steps).collect()
 }
@@ -303,7 +303,7 @@ pub fn show_dock(page: &mut Page, services: &mut Services) {
         }
     }
     if settings.dock_place != DockPlace::OverviewOnly {
-        page.group("Look", 3);
+        page.group("Look", 4);
         let range = (MAX_DOCK_ICON_SIZE - MIN_DOCK_ICON_SIZE) as f32;
         let position = (settings.dock_icon_size - MIN_DOCK_ICON_SIZE) as f32 / range;
         if let Some(chosen) = page.slider(row("Icon Size"), position) {
@@ -327,6 +327,15 @@ pub fn show_dock(page: &mut Page, services: &mut Services) {
             services
                 .settings
                 .change(|settings| settings.is_dock_auto_hidden = !settings.is_dock_auto_hidden);
+        }
+        let everywhere = RowContent {
+            subtitle: "Every screen gets a dock, and not only the main one",
+            ..row("Show on All Screens")
+        };
+        if page.switch(everywhere, settings.is_dock_on_all_screens) {
+            services
+                .settings
+                .change(|settings| settings.is_dock_on_all_screens = !settings.is_dock_on_all_screens);
         }
     }
     page.group("Apps", 1);

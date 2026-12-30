@@ -14,7 +14,7 @@ use runome_settings_daemon::{
 
 use crate::{
     app::Ask,
-    preferences::{Choice, scale_text},
+    preferences::{scale_text, scales},
     services::Services,
 };
 
@@ -65,6 +65,16 @@ fn main_screen<'a>(screens: &'a [Screen], choices: &[ScreenSettings]) -> &'a str
     main.map_or("", |screen| &screen.name)
 }
 
+/// Returns the scale of a screen, where the main one follows the one for the whole desktop.
+fn scale_percent(settings: &Settings, name: &str, main: &str) -> u32 {
+    let own = screen_named(&settings.screens, name).scale_percent;
+    if own == 0 && name == main {
+        settings.scale_percent
+    } else {
+        own
+    }
+}
+
 fn mode_text(mode: &ScreenMode) -> String {
     let refresh_hz = f64::from(mode.refresh_mhz) / MILLIHERTZ_PER_HERTZ;
     let rounded = format!("{refresh_hz:.2}");
@@ -84,6 +94,7 @@ pub enum ScreenChoice {
     Main(Vec<String>),
     Side(String),
     Turn(String),
+    Scale(String),
     Mode(String, Vec<ScreenMode>),
 }
 
@@ -93,6 +104,7 @@ impl ScreenChoice {
             ScreenChoice::Main(_) => "Main Screen",
             ScreenChoice::Side(_) => "Position",
             ScreenChoice::Turn(_) => "Orientation",
+            ScreenChoice::Scale(_) => "Scale",
             ScreenChoice::Mode(..) => "Resolution",
         }
     }
@@ -117,6 +129,11 @@ impl ScreenChoice {
                 let position = TURNS.iter().position(|(turn, _)| *turn == used);
                 (texts(&TURNS.map(|(_, name)| name)), position)
             }
+            ScreenChoice::Scale(name) => {
+                let used = scale_percent(settings, name, main_screen(screens, choices));
+                let position = scales().iter().position(|scale| *scale == used);
+                (scales().into_iter().map(scale_text).collect(), position)
+            }
             ScreenChoice::Mode(_, modes) => {
                 let names = modes.iter().map(mode_text).collect();
                 (names, modes.iter().position(|mode| mode.is_used))
@@ -124,12 +141,19 @@ impl ScreenChoice {
         }
     }
 
-    pub fn apply(&self, settings: &mut Settings, position: usize) {
+    pub fn apply(&self, settings: &mut Settings, screens: &[Screen], position: usize) {
+        if matches!(self, ScreenChoice::Scale(name) if name == main_screen(screens, &settings.screens)) {
+            // From now on the choice for the screen itself counts.
+            settings.scale_percent = 0;
+        }
         let choices = &mut settings.screens;
         match self {
             ScreenChoice::Main(names) => change_screen(choices, &names[position], |screen| screen.is_main = true),
             ScreenChoice::Side(name) => change_screen(choices, name, |screen| screen.side = SIDES[position].0),
             ScreenChoice::Turn(name) => change_screen(choices, name, |screen| screen.turn = TURNS[position].0),
+            ScreenChoice::Scale(name) => {
+                change_screen(choices, name, |screen| screen.scale_percent = scales()[position]);
+            }
             ScreenChoice::Mode(name, modes) => {
                 let mode = modes[position];
                 // What the screen prefers is not kept, so another screen on this connector gets its own.
@@ -247,7 +271,9 @@ fn row(title: &str) -> RowContent<'_> {
 }
 
 /// Shows the rows of one screen and returns the one that was used.
-fn show_screen(page: &mut Page, screen: &Screen, choice: &ScreenSettings, has_side: bool) -> Option<ScreenChoice> {
+fn show_screen(page: &mut Page, screen: &Screen, settings: &Settings, main: &str) -> Option<ScreenChoice> {
+    let choice = screen_named(&settings.screens, &screen.name);
+    let has_side = screen.name != main;
     let mut asked = None;
     if has_side && page.choice(row("Position"), name_of(&SIDES, &choice.side)) {
         asked = Some(ScreenChoice::Side(screen.name.clone()));
@@ -262,11 +288,18 @@ fn show_screen(page: &mut Page, screen: &Screen, choice: &ScreenSettings, has_si
     if page.choice(row("Orientation"), name_of(&TURNS, &choice.turn)) {
         asked = Some(ScreenChoice::Turn(screen.name.clone()));
     }
+    let content = RowContent {
+        subtitle: "The size of text, windows and pictures",
+        ..row("Scale")
+    };
+    if page.choice(content, &scale_text(scale_percent(settings, &screen.name, main))) {
+        asked = Some(ScreenChoice::Scale(screen.name.clone()));
+    }
     asked
 }
 
 pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    const SCREEN_ROWS: usize = 3;
+    const SCREEN_ROWS: usize = 4;
     let screens = page.ui.input.screens.clone();
     let settings = services.settings.settings().clone();
     let main = main_screen(&screens, &settings.screens);
@@ -275,17 +308,12 @@ pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
     if has_several {
         draw_preview(page, &screens, main);
     }
-    page.group("", 1 + usize::from(has_several));
+    if has_several {
+        page.group("", 1);
+    }
     if has_several && page.choice(row("Main Screen"), &title_of(main)) {
         let names = screens.iter().map(|screen| screen.name.clone()).collect();
         asked = Some(Ask::Screen(ScreenChoice::Main(names)));
-    }
-    let content = RowContent {
-        subtitle: "The size of text, windows and pictures",
-        ..row("Scale")
-    };
-    if page.choice(content, &scale_text(settings.scale_percent)) {
-        asked = Some(Ask::Choose(Choice::Scale));
     }
     let used_switch = "Use This Screen";
     for screen in &screens {
@@ -293,7 +321,7 @@ pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
         // The main screen has neither a side nor a switch.
         page.group(&title_of(&screen.name), SCREEN_ROWS + 2 * usize::from(is_other));
         let choice = screen_named(&settings.screens, &screen.name);
-        if let Some(used) = show_screen(page, screen, &choice, is_other) {
+        if let Some(used) = show_screen(page, screen, &settings, main) {
             asked = Some(Ask::Screen(used));
         }
         let content = RowContent {
@@ -363,10 +391,12 @@ mod tests {
             ScreenChoice::Main(names),
             ScreenChoice::Side("DP-1".to_owned()),
             ScreenChoice::Turn("DP-1".to_owned()),
+            ScreenChoice::Scale("DP-1".to_owned()),
+            ScreenChoice::Scale("eDP-1".to_owned()),
         ] {
             let count = choice.items(&settings, &screens()).0.len();
             for position in 0..count {
-                choice.apply(&mut settings, position);
+                choice.apply(&mut settings, &screens(), position);
                 assert_eq!(choice.items(&settings, &screens()).1, Some(position), "{choice:?}");
             }
         }
@@ -376,10 +406,10 @@ mod tests {
     fn only_a_size_the_screen_does_not_prefer_is_kept() {
         let mut settings = Settings::default();
         let choice = ScreenChoice::Mode("DP-1".to_owned(), screens()[0].modes.clone());
-        choice.apply(&mut settings, 1);
+        choice.apply(&mut settings, &screens(), 1);
         let kept = |settings: &Settings| screen_named(&settings.screens, "DP-1").mode;
         assert_eq!(kept(&settings).map(|mode| mode.width_px), Some(1280));
-        choice.apply(&mut settings, 0);
+        choice.apply(&mut settings, &screens(), 0);
         assert_eq!(kept(&settings), None);
     }
 
