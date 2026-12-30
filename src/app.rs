@@ -3,8 +3,8 @@
 use std::{env, io, path::PathBuf};
 
 use rlibadwaita::widgets::{
-    Answer, ButtonKind, FilePicker, HeaderBar, PickerEvent, PickerKind, Question, ScrollArea, Style, StyleWatch,
-    Thumbnails,
+    Answer, ButtonKind, Chooser, ChooserEvent, FilePicker, HeaderBar, Page, PickerEvent, PickerKind, Question,
+    ScrollArea, Style, StyleWatch, Thumbnails,
 };
 use rtk::{
     Color, Rect,
@@ -18,11 +18,9 @@ use runome_settings_daemon::client::{
 
 use crate::{
     about::Computer,
-    chooser::{Chooser, ChooserEvent},
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     displays::{self, KeepQuestion, ScreenChoice},
-    page::Page,
     panel::Panel,
     password::{PasswordEvent, PasswordQuestion},
     preferences::{self, Choice, Installed},

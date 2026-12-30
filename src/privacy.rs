@@ -1,10 +1,10 @@
 //! The page with what programs may do.
 
-use rlibadwaita::widgets::RowContent;
+use rlibadwaita::widgets::{Page, RowContent};
 use rtk::apps::App;
 use runome_settings_daemon::client::permissions::{Access, Permission, PermissionRequest};
 
-use crate::{app::Ask, page::Page, services::Services};
+use crate::{app::Ask, services::Services};
 
 const ALLOWED: &str = "Allowed";
 const DENIED: &str = "Not Allowed";

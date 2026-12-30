@@ -2,10 +2,10 @@
 
 use std::io;
 
-use rlibadwaita::widgets::RowContent;
+use rlibadwaita::widgets::{Page, RowContent};
 use rtk::file_apps::{self, FileApps};
 
-use crate::{app::Ask, page::Page};
+use crate::app::Ask;
 
 /// What an application is used for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

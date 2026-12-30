@@ -1,6 +1,6 @@
 //! The pages for what the settings service keeps.
 
-use rlibadwaita::widgets::{ButtonKind, RowContent, Thumbnails};
+use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent, Thumbnails};
 use rtk::{
     Rect,
     apps::{App, AppSystem},
@@ -15,7 +15,6 @@ use runome_settings_daemon::{
 use crate::{
     app::Ask,
     layouts::{self, Layout},
-    page::{Page, RowButton},
     services::Services,
 };
 

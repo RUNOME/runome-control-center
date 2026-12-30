@@ -2,9 +2,7 @@
 
 use std::fs;
 
-use rlibadwaita::widgets::RowContent;
-
-use crate::page::Page;
+use rlibadwaita::widgets::{Page, RowContent};
 
 const BYTES_PER_KIB: u64 = 1024;
 

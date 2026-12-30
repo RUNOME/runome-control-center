@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use rlibadwaita::widgets::{Answer, ButtonKind, Question, RowContent, Style};
+use rlibadwaita::widgets::{Answer, ButtonKind, Page, Question, RowContent, Style};
 use rtk::{
     Align, Rect, Size,
     window::{Screen, ScreenMode, Ui},
@@ -14,7 +14,6 @@ use runome_settings_daemon::{
 
 use crate::{
     app::Ask,
-    page::Page,
     preferences::{Choice, scale_text},
     services::Services,
 };

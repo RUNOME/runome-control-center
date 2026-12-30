@@ -1,6 +1,6 @@
 //! The pages for Wi-Fi, Bluetooth, sound and power.
 
-use rlibadwaita::widgets::{ButtonKind, RowContent};
+use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
 use runome_settings_daemon::client::{
     battery::BatteryState,
     bluetooth::{BluetoothDevice, BluetoothRequest},
@@ -10,7 +10,6 @@ use runome_settings_daemon::client::{
 
 use crate::{
     app::Ask,
-    page::{Page, RowButton},
     preferences::{Choice, minutes_text},
     services::Services,
 };
