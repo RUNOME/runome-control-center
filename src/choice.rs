@@ -3,10 +3,9 @@
 use rtk::apps::{App, AppSystem};
 use runome_settings_daemon::{
     Settings,
+    layouts::{self, Layout},
     settings::{HOURS_PER_DAY, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT, hour_text},
 };
-
-use crate::layouts::{self, Layout};
 
 const NEVER: u32 = 0;
 const LOCK_MINUTES: [u32; 9] = [NEVER, 1, 2, 3, 5, 10, 15, 30, 60];
@@ -45,6 +44,8 @@ pub enum Choice {
     SuspendOnBattery,
     Scale,
     KeyboardLayout,
+    /// One more layout to switch to.
+    AnotherLayout,
     InputMethod,
     NightLightStart,
     NightLightEnd,
@@ -75,15 +76,6 @@ fn hour_at(position: usize) -> u8 {
     u8::try_from(position).unwrap_or_default()
 }
 
-/// Returns the name of a layout, or its code when this computer does not know it.
-pub fn layout_name<'a>(layouts: &'a [Layout], code: &'a str) -> &'a str {
-    if code.is_empty() {
-        return Choice::OWN_LAYOUT;
-    }
-    let known = layouts.iter().find(|layout| layout.code == code);
-    known.map_or(code, |layout| &layout.name)
-}
-
 /// Lists names after one that stands for no value, with the position of the value in use.
 fn with_none<'a>(
     none: &str,
@@ -99,7 +91,6 @@ fn with_none<'a>(
 }
 
 impl Choice {
-    const OWN_LAYOUT: &'static str = "Layout of This Computer";
     pub const NO_INPUT_METHOD: &'static str = "None";
 
     pub fn title(self) -> &'static str {
@@ -108,6 +99,7 @@ impl Choice {
             Choice::SuspendAfter | Choice::SuspendOnBattery => "Go to Sleep",
             Choice::Scale => "Scale",
             Choice::KeyboardLayout => "Keyboard Layout",
+            Choice::AnotherLayout => "Add a Keyboard Layout",
             Choice::InputMethod => "Input Method",
             Choice::NightLightStart => "Night Light From",
             Choice::NightLightEnd => "Night Light To",
@@ -135,7 +127,11 @@ impl Choice {
             Choice::NightLightEnd => hours(settings.night_light_end_hour),
             Choice::KeyboardLayout => {
                 let layouts = installed.layouts.iter().map(|layout| (&layout.name, &layout.code));
-                with_none(Self::OWN_LAYOUT, layouts, &settings.keyboard_layout)
+                with_none(layouts::OWN_LAYOUT, layouts, &settings.keyboard_layout)
+            }
+            Choice::AnotherLayout => {
+                let names = installed.layouts.iter().map(|layout| layout.name.clone());
+                (names.collect(), None)
             }
             Choice::InputMethod => {
                 let methods = installed.input_methods.iter().map(|app| (&app.name, &app.id));
@@ -156,6 +152,11 @@ impl Choice {
             Choice::KeyboardLayout => {
                 let layout = position.checked_sub(1).and_then(|index| installed.layouts.get(index));
                 settings.keyboard_layout = layout.map(|layout| layout.code.clone()).unwrap_or_default();
+            }
+            Choice::AnotherLayout => {
+                if let Some(layout) = installed.layouts.get(position) {
+                    settings.add_layout(&layout.code);
+                }
             }
             Choice::InputMethod => {
                 let method = position

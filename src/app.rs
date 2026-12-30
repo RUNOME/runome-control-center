@@ -11,7 +11,7 @@ use rlibadwaita::widgets::{
 };
 use rtk::{
     Color, Point, Rect,
-    window::{App, Keysym, Modifiers, Ui, Waker},
+    window::{App, Keysym, Modifiers, Request, Ui, Waker},
 };
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
@@ -202,6 +202,9 @@ impl SettingsWindow {
         }
         if ui.shortcut(Modifiers::CTRL, Keysym::Page_Up) {
             self.open(ui, panels[(position + count - 1) % count]);
+        }
+        if ui.shortcut(Modifiers::CTRL, Keysym::q) || ui.shortcut(Modifiers::CTRL, Keysym::w) {
+            ui.request(Request::Close);
         }
     }
 

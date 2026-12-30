@@ -354,7 +354,7 @@ pub fn show_displays(page: &mut Page, services: &mut Services, dragged_from: &mu
     let main = main_screen(&screens, &settings.screens);
     let has_several = screens.len() > 1;
     let mut asked = None;
-    if has_several {
+    if has_several && !settings.is_mirroring {
         let moved = show_arrangement(page, &screens, main, dragged_from);
         if let Some((name, side)) = moved {
             services
@@ -363,7 +363,16 @@ pub fn show_displays(page: &mut Page, services: &mut Services, dragged_from: &mu
         }
     }
     if has_several {
-        page.group("", 1);
+        page.group("", 2);
+        let content = RowContent {
+            subtitle: "Shows the same on all screens",
+            ..row("Mirror")
+        };
+        if page.switch(content, settings.is_mirroring) {
+            services
+                .settings
+                .change(|settings| settings.is_mirroring = !settings.is_mirroring);
+        }
     }
     if has_several && page.choice(row("Main Screen"), &title_of(main)) {
         let names = screens.iter().map(|screen| screen.name.clone()).collect();

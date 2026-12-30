@@ -14,7 +14,6 @@ mod form;
 mod forms;
 mod hardware;
 mod keyboard;
-mod layouts;
 mod network_page;
 mod own_password;
 mod panel;

@@ -2,39 +2,48 @@
 
 use std::ops::RangeInclusive;
 
-use rlibadwaita::widgets::{Page, RowContent};
+use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
 use rtk::{Align, Rect, TextStyle, apps::App};
 use runome_settings_daemon::{
     Settings,
+    layouts::name_of,
     settings::{KEY_DELAY_RANGE_MS, KEY_INTERVAL_RANGE_MS},
 };
 
 use crate::{
     app::Ask,
-    choice::{Choice, Installed, layout_name},
+    choice::{Choice, Installed},
     preferences::{row, show_keyboard_switch, toggle},
     services::Services,
 };
 
 /// The keys of every shortcut, where a space stands between keys that are held together.
-const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
+const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
     (
         "Shortcuts for the Desktop",
         &[
             ("Overview and Search", "Super"),
+            ("All Apps", "Super Super"),
             ("All Apps", "Super A"),
+            ("One View Up or Down", "Super Alt ↑↓"),
             ("Run a Command", "Alt F2"),
-            ("Notifications", "Super V"),
+            ("Notifications and Calendar", "Super V"),
+            ("Newest Notification", "Super N"),
             ("System Menu", "Super S"),
+            ("Use the Top Bar or Dock with the Keyboard", "Ctrl Alt Tab"),
             ("Show the Desktop", "Super D"),
+            ("Next Keyboard Layout", "Super Space"),
+            ("Change How the Screens Are Used", "Super P"),
             ("Lock the Screen", "Super L"),
             ("Log Out", "Ctrl Alt Delete"),
+            ("This List", "Super F1"),
         ],
     ),
     (
         "Shortcuts for Apps",
         &[
             ("App in the Dock", "Super 1…9"),
+            ("New Window of an App in the Dock", "Super Ctrl 1…9"),
             ("Files", "Super E"),
             ("Terminal", "Ctrl Alt T"),
             ("Settings", "Super I"),
@@ -45,10 +54,15 @@ const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("Switch Windows", "Alt Tab"),
             ("Switch Windows of the App", "Alt `"),
+            ("Go Through the Windows at Once", "Alt Escape"),
+            ("Go Through the Windows of the App at Once", "Alt F6"),
             ("Close", "Alt F4"),
             ("Minimize", "Super H"),
             ("Maximize", "Super ↑"),
             ("Restore", "Super ↓"),
+            ("Maximize or Restore", "Alt F10"),
+            ("Move with the Arrow Keys", "Alt F7"),
+            ("Resize with the Arrow Keys", "Alt F8"),
             ("Fill the Left Half", "Super ←"),
             ("Fill the Right Half", "Super →"),
             ("Move to Another Screen", "Super Shift ←"),
@@ -60,11 +74,23 @@ const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("Next Workspace", "Ctrl Alt →"),
             ("Previous Workspace", "Ctrl Alt ←"),
+            ("First Workspace", "Super Home"),
+            ("Last Workspace", "Super End"),
             ("Take the Window Along", "Ctrl Alt Shift →"),
             ("Choose What to Photograph", "Print"),
             ("Photograph the Screen", "Shift Print"),
             ("Photograph the Window", "Alt Print"),
             ("Record a Video", "Ctrl Alt Shift R"),
+        ],
+    ),
+    (
+        "Shortcuts for Accessibility",
+        &[
+            ("Magnifier", "Super Alt 8"),
+            ("Magnify More", "Super Alt ="),
+            ("Magnify Less", "Super Alt -"),
+            ("Screen Reader", "Super Alt S"),
+            ("Give the Shortcuts Back to the Desktop", "Super Escape"),
         ],
     ),
 ];
@@ -111,14 +137,47 @@ fn time(
     }
 }
 
+/// Lists the keyboard layouts and lets the user add more.
+fn show_layouts(page: &mut Page, services: &mut Services, installed: &Installed) -> Option<Ask> {
+    const REMOVE: RowButton = RowButton {
+        label: "Remove",
+        kind: ButtonKind::Normal,
+        width: 90.0,
+    };
+    let settings = services.settings.settings().clone();
+    let codes = settings.layouts();
+    let mut ask = None;
+    page.group("Layouts", codes.len() + 1);
+    if let [only] = codes.as_slice() {
+        if page.choice(row("Layout"), name_of(&installed.layouts, only)) {
+            ask = Some(Ask::Choose(Choice::KeyboardLayout));
+        }
+    } else {
+        for code in &codes {
+            let is_used = *code == settings.keyboard_layout;
+            let content = RowContent {
+                subtitle: if is_used { "In use" } else { "" },
+                ..row(name_of(&installed.layouts, code))
+            };
+            if page.buttons(code, content, &[REMOVE]).is_some() {
+                services.settings.change(|settings| settings.remove_layout(code));
+            }
+        }
+    }
+    let another = RowContent {
+        subtitle: "Super + Space goes from one layout to the next",
+        ..row("Add Another Layout")
+    };
+    if page.choice(another, "") {
+        ask = Some(Ask::Choose(Choice::AnotherLayout));
+    }
+    ask
+}
+
 pub fn show(page: &mut Page, services: &mut Services, installed: &Installed) -> Option<Ask> {
     let settings = services.settings.settings().clone();
-    let mut ask = None;
-    page.group("", 2);
-    let used = layout_name(&installed.layouts, &settings.keyboard_layout);
-    if page.choice(row("Layout"), used) {
-        ask = Some(Ask::Choose(Choice::KeyboardLayout));
-    }
+    let mut ask = show_layouts(page, services, installed);
+    page.group("", 1);
     show_keyboard_switch(page, services);
     page.group("Held Keys", if settings.has_key_repeat { 3 } else { 1 });
     let repeat = "A key that is held down types again and again";
