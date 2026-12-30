@@ -4,7 +4,7 @@ use std::io;
 
 use rtk::window::Waker;
 use runome_settings_daemon::client::{
-    ServiceLink, SettingsLink, battery::Battery, bluetooth::Bluetooth, permissions::Permissions,
+    ServiceLink, SettingsLink, battery::Battery, bluetooth::Bluetooth, date_time::DateTime, permissions::Permissions,
     power_mode::PowerModes, sound::Sound, wifi::Wifi,
 };
 
@@ -15,6 +15,7 @@ pub struct Services {
     pub battery: ServiceLink<Battery>,
     pub power_modes: ServiceLink<PowerModes>,
     pub permissions: ServiceLink<Permissions>,
+    pub date_time: ServiceLink<DateTime>,
     pub sound: Sound,
 }
 
@@ -31,6 +32,7 @@ impl Services {
             battery: ServiceLink::start(wake())?,
             power_modes: ServiceLink::start(wake())?,
             permissions: ServiceLink::start(wake())?,
+            date_time: ServiceLink::start(wake())?,
             sound: Sound::start(wake())?,
         })
     }
@@ -43,11 +45,13 @@ impl Services {
         self.battery.refresh();
         self.power_modes.refresh();
         self.permissions.refresh();
+        self.date_time.refresh();
         self.sound.refresh();
         let problem = self.wifi.take_problem();
         problem
             .or_else(|| self.bluetooth.take_problem())
             .or_else(|| self.power_modes.take_problem())
             .or_else(|| self.permissions.take_problem())
+            .or_else(|| self.date_time.take_problem())
     }
 }

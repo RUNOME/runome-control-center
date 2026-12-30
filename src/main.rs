@@ -2,6 +2,7 @@
 
 mod about;
 mod app;
+mod date_time;
 mod default_apps;
 mod devices;
 mod displays;

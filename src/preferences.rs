@@ -8,7 +8,8 @@ use rtk::{
 use runome_settings_daemon::{
     Settings,
     settings::{
-        DockPlace, MAX_DOCK_ICON_SIZE, MAX_POINTER_SPEED, MAX_SCALE_PERCENT, MIN_DOCK_ICON_SIZE, MIN_SCALE_PERCENT,
+        DockPlace, HOURS_PER_DAY, MAX_DOCK_ICON_SIZE, MAX_POINTER_SPEED, MAX_SCALE_PERCENT, MIN_DOCK_ICON_SIZE,
+        MIN_SCALE_PERCENT, hour_text,
     },
 };
 
@@ -54,6 +55,8 @@ pub enum Choice {
     Scale,
     KeyboardLayout,
     InputMethod,
+    NightLightStart,
+    NightLightEnd,
 }
 
 pub fn minutes_text(minutes: u32) -> String {
@@ -74,6 +77,11 @@ pub fn scale_text(percent: u32) -> String {
 fn scales() -> Vec<u32> {
     let steps = (MIN_SCALE_PERCENT..=MAX_SCALE_PERCENT).step_by(SCALE_STEP_PERCENT);
     std::iter::once(AUTOMATIC_SCALE).chain(steps).collect()
+}
+
+/// Returns the hour at a position of a list with all hours of a day.
+fn hour_at(position: usize) -> u8 {
+    u8::try_from(position).unwrap_or_default()
 }
 
 /// Returns the name of a layout, or its code when this computer does not know it.
@@ -110,6 +118,8 @@ impl Choice {
             Choice::Scale => "Scale",
             Choice::KeyboardLayout => "Keyboard Layout",
             Choice::InputMethod => "Input Method",
+            Choice::NightLightStart => "Night Light From",
+            Choice::NightLightEnd => "Night Light To",
         }
     }
 
@@ -119,10 +129,16 @@ impl Choice {
             let names = values.iter().map(|value| text(*value)).collect();
             (names, values.iter().position(|value| *value == used))
         };
+        let hours = |used: u8| {
+            let names = (0..HOURS_PER_DAY).map(|hour| hour_text(hour, settings.is_clock_24h));
+            (names.collect(), Some(usize::from(used)))
+        };
         match self {
             Choice::LockAfter => with_position(&LOCK_MINUTES, settings.lock_after_minutes, minutes_text),
             Choice::SuspendAfter => with_position(&SUSPEND_MINUTES, settings.suspend_after_minutes, minutes_text),
             Choice::Scale => with_position(&scales(), settings.scale_percent, scale_text),
+            Choice::NightLightStart => hours(settings.night_light_start_hour),
+            Choice::NightLightEnd => hours(settings.night_light_end_hour),
             Choice::KeyboardLayout => {
                 let layouts = installed.layouts.iter().map(|layout| (&layout.name, &layout.code));
                 with_none(Self::OWN_LAYOUT, layouts, &settings.keyboard_layout)
@@ -140,6 +156,8 @@ impl Choice {
             Choice::LockAfter => settings.lock_after_minutes = LOCK_MINUTES[position],
             Choice::SuspendAfter => settings.suspend_after_minutes = SUSPEND_MINUTES[position],
             Choice::Scale => settings.scale_percent = scales()[position],
+            Choice::NightLightStart => settings.night_light_start_hour = hour_at(position),
+            Choice::NightLightEnd => settings.night_light_end_hour = hour_at(position),
             Choice::KeyboardLayout => {
                 let layout = position.checked_sub(1).and_then(|index| installed.layouts.get(index));
                 settings.keyboard_layout = layout.map(|layout| layout.code.clone()).unwrap_or_default();
@@ -330,6 +348,65 @@ pub fn show_dock(page: &mut Page, services: &mut Services) {
     }
 }
 
+pub fn show_multitasking(page: &mut Page, services: &mut Services) {
+    let settings = services.settings.settings().clone();
+    page.group("", 2);
+    let corner = RowContent {
+        subtitle: "Touch the top left corner to open the overview",
+        ..row("Hot Corner")
+    };
+    if page.switch(corner, settings.has_hot_corner) {
+        services
+            .settings
+            .change(|settings| settings.has_hot_corner = !settings.has_hot_corner);
+    }
+    let edges = RowContent {
+        subtitle: "Drag windows to the top, left or right edge to resize them",
+        ..row("Active Screen Edges")
+    };
+    if page.switch(edges, settings.has_active_edges) {
+        services
+            .settings
+            .change(|settings| settings.has_active_edges = !settings.has_active_edges);
+    }
+}
+
+pub fn show_accessibility(page: &mut Page, services: &mut Services) -> Option<Ask> {
+    let settings = services.settings.settings().clone();
+    page.group("Seeing", 2);
+    let still = RowContent {
+        subtitle: "Windows and menus appear at once instead of moving",
+        ..row("Reduce Animation")
+    };
+    if page.switch(still, settings.has_reduced_motion) {
+        services
+            .settings
+            .change(|settings| settings.has_reduced_motion = !settings.has_reduced_motion);
+    }
+    let size = RowContent {
+        subtitle: "The size of text, windows and pictures",
+        ..row("Scale")
+    };
+    let asks_for_scale = page.choice(size, &scale_text(settings.scale_percent));
+    page.group("Typing", 1);
+    show_keyboard_switch(page, services);
+    asks_for_scale.then_some(Ask::Choose(Choice::Scale))
+}
+
+/// Shows the switch for the keyboard on the screen, which is on two pages.
+fn show_keyboard_switch(page: &mut Page, services: &mut Services) {
+    let is_on = services.settings.settings().has_screen_keyboard;
+    let content = RowContent {
+        subtitle: "Shows a keyboard whenever text can be typed, not only after a touch",
+        ..row("On-Screen Keyboard")
+    };
+    if page.switch(content, is_on) {
+        services
+            .settings
+            .change(|settings| settings.has_screen_keyboard = !is_on);
+    }
+}
+
 pub fn show_notifications(page: &mut Page, services: &mut Services) {
     page.group("", 1);
     let content = RowContent {
@@ -380,16 +457,7 @@ pub fn show_keyboard(page: &mut Page, services: &mut Services, installed: &Insta
     if page.choice(row("Layout"), used) {
         return Some(Ask::Choose(Choice::KeyboardLayout));
     }
-    let on_screen = RowContent {
-        subtitle: "Shows a keyboard whenever text can be typed, not only after a touch",
-        ..row("On-Screen Keyboard")
-    };
-    if page.switch(on_screen, settings.has_screen_keyboard) {
-        let is_wanted = !settings.has_screen_keyboard;
-        services
-            .settings
-            .change(|settings| settings.has_screen_keyboard = is_wanted);
-    }
+    show_keyboard_switch(page, services);
     page.group("Other Languages", 1);
     let content = RowContent {
         subtitle: "Helps to type languages such as Chinese and Japanese",
@@ -432,6 +500,8 @@ mod tests {
             Choice::Scale,
             Choice::KeyboardLayout,
             Choice::InputMethod,
+            Choice::NightLightStart,
+            Choice::NightLightEnd,
         ] {
             let (names, used) = choice.items(&settings, &installed);
             assert!(used.is_some(), "{choice:?} has no default");

@@ -12,12 +12,14 @@ use rtk::{
 };
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
+    date_time::DateTimeRequest,
     permissions::Permission,
     wifi::{Network, WifiRequest},
 };
 
 use crate::{
     about::Computer,
+    date_time,
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     displays::{self, KeepQuestion, ScreenChoice},
@@ -44,6 +46,8 @@ pub enum Ask {
     /// The applications for a role, the usual one first.
     ChooseApp(Role, Vec<Candidate>),
     Permission(Permission),
+    /// All time zones and the one in use.
+    TimeZone(Vec<String>, String),
     Wallpaper,
     Password(Network),
     ForgetNetwork(Network),
@@ -57,6 +61,7 @@ enum Dialog {
     KeepScreens(KeepQuestion),
     AppChooser(Role, Vec<Candidate>, Chooser),
     PermissionChooser(Permission, Chooser),
+    ZoneChooser(Vec<String>, Chooser),
     Wallpaper(FilePicker),
     Password(PasswordQuestion),
     ForgetNetwork(Network),
@@ -217,7 +222,16 @@ impl SettingsWindow {
                     None
                 }
                 Panel::Power => devices::show_power(&mut page, services),
-                Panel::Displays => displays::show_displays(&mut page, services),
+                Panel::Displays => {
+                    let ask = displays::show_displays(&mut page, services);
+                    ask.or(date_time::show_night_light(&mut page, services))
+                }
+                Panel::DateTime => date_time::show(&mut page, services),
+                Panel::Multitasking => {
+                    preferences::show_multitasking(&mut page, services);
+                    None
+                }
+                Panel::Accessibility => preferences::show_accessibility(&mut page, services),
                 Panel::Mouse => {
                     preferences::show_mouse(&mut page, services);
                     None
@@ -263,6 +277,11 @@ impl SettingsWindow {
                 let chooser = Chooser::new(privacy::title(permission.access), items, used);
                 Dialog::PermissionChooser(permission, chooser)
             }
+            Ask::TimeZone(zones, used) => {
+                let names = zones.iter().map(|zone| date_time::zone_text(zone)).collect();
+                let position = zones.iter().position(|zone| *zone == used);
+                Dialog::ZoneChooser(zones, Chooser::new("Time Zone", names, position))
+            }
             Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
             Ask::Password(network) => Dialog::Password(PasswordQuestion::new(network)),
             Ask::ForgetNetwork(network) => Dialog::ForgetNetwork(network),
@@ -282,6 +301,14 @@ impl SettingsWindow {
                     services
                         .settings
                         .change(|settings| choice.apply(settings, installed, position));
+                    true
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::ZoneChooser(zones, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    let zone = zones[position].clone();
+                    services.date_time.request(DateTimeRequest::SetZone(zone));
                     true
                 }
                 event => event.is_some(),
