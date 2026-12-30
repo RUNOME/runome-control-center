@@ -266,7 +266,7 @@ fn show_screen(page: &mut Page, screen: &Screen, choice: &ScreenSettings, has_si
 }
 
 pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    const SCREEN_ROWS: usize = 2;
+    const SCREEN_ROWS: usize = 3;
     let screens = page.ui.input.screens.clone();
     let settings = services.settings.settings().clone();
     let main = main_screen(&screens, &settings.screens);
@@ -295,6 +295,17 @@ pub fn show_displays(page: &mut Page, services: &mut Services) -> Option<Ask> {
         let choice = screen_named(&settings.screens, &screen.name);
         if let Some(used) = show_screen(page, screen, &choice, is_other) {
             asked = Some(Ask::Screen(used));
+        }
+        let content = RowContent {
+            subtitle: "Smoother games in full screen, if the screen can do it",
+            ..row("Variable Refresh Rate")
+        };
+        if page.switch(content, !choice.has_fixed_refresh) {
+            services.settings.change(|settings| {
+                change_screen(&mut settings.screens, &screen.name, |screen| {
+                    screen.has_fixed_refresh = !screen.has_fixed_refresh;
+                });
+            });
         }
         if is_other && page.switch(row(used_switch), true) {
             services
