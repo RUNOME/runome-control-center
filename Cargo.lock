@@ -977,32 +977,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rnome-control-center"
-version = "0.1.0"
-dependencies = [
- "rlibadwaita",
- "rnome-settings-daemon",
- "rtk",
- "rustix",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rnome-settings-daemon"
-version = "0.1.0"
-dependencies = [
- "async-io",
- "futures",
- "pulseaudio",
- "serde",
- "toml",
- "tracing",
- "tracing-subscriber",
- "zbus",
-]
-
-[[package]]
 name = "roxmltree"
 version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1022,6 +996,32 @@ dependencies = [
  "smithay-client-toolkit",
  "tracing",
  "unicode-width",
+]
+
+[[package]]
+name = "runome-control-center"
+version = "0.1.0"
+dependencies = [
+ "rlibadwaita",
+ "rtk",
+ "runome-settings-daemon",
+ "rustix",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "runome-settings-daemon"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "futures",
+ "pulseaudio",
+ "serde",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]

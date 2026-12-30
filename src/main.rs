@@ -1,4 +1,4 @@
-//! The settings window of the RNOME desktop.
+//! The settings window of the RUNOME desktop.
 
 mod about;
 mod app;
@@ -26,7 +26,7 @@ use tracing_subscriber::EnvFilter;
 use crate::{app::SettingsWindow, panel::Panel};
 
 fn main() -> ExitCode {
-    let filter = EnvFilter::try_from_env("RNOME_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
+    let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         },
     };
     let options = WindowOptions {
-        app_id: "org.rnome.Settings",
+        app_id: "org.runome.Settings",
         size: Size::new(860.0, 640.0),
         min_size: Size::new(620.0, 380.0),
     };

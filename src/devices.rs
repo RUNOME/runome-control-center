@@ -1,7 +1,7 @@
 //! The pages for Wi-Fi, Bluetooth, sound and power.
 
 use rlibadwaita::widgets::{ButtonKind, RowContent};
-use rnome_settings_daemon::client::{
+use runome_settings_daemon::client::{
     battery::BatteryState,
     bluetooth::{BluetoothDevice, BluetoothRequest},
     sound::{Direction, Level, SoundDevice},

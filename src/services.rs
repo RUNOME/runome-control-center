@@ -2,11 +2,11 @@
 
 use std::io;
 
-use rnome_settings_daemon::client::{
+use rtk::window::Waker;
+use runome_settings_daemon::client::{
     ServiceLink, SettingsLink, battery::Battery, bluetooth::Bluetooth, permissions::Permissions,
     power_mode::PowerModes, sound::Sound, wifi::Wifi,
 };
-use rtk::window::Waker;
 
 pub struct Services {
     pub settings: SettingsLink,

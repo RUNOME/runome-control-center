@@ -3,13 +3,13 @@
 use std::time::{Duration, Instant};
 
 use rlibadwaita::widgets::{Answer, ButtonKind, Question, RowContent, Style};
-use rnome_settings_daemon::{
-    Settings,
-    screens::{PictureMode, ScreenSettings, Side, Turn, change_screen, screen_named},
-};
 use rtk::{
     Align, Rect, Size,
     window::{Screen, ScreenMode, Ui},
+};
+use runome_settings_daemon::{
+    Settings,
+    screens::{PictureMode, ScreenSettings, Side, Turn, change_screen, screen_named},
 };
 
 use crate::{

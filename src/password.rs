@@ -1,11 +1,11 @@
 //! The question for the password of a wireless network.
 
 use rlibadwaita::widgets::{ButtonKind, FieldEvent, Style, TextField, button};
-use rnome_settings_daemon::client::wifi::{Network, Protection};
 use rtk::{
     Align, Color, Rect, Size,
     window::{Id, Keysym, Modifiers, Ui},
 };
+use runome_settings_daemon::client::wifi::{Network, Protection};
 
 const SIZE: Size = Size {
     width: 380.0,

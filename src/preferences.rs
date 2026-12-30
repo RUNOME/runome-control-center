@@ -1,13 +1,13 @@
 //! The pages for what the settings service keeps.
 
 use rlibadwaita::widgets::{ButtonKind, RowContent, Thumbnails};
-use rnome_settings_daemon::{
-    Settings,
-    settings::{MAX_POINTER_SPEED, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT},
-};
 use rtk::{
     Rect,
     apps::{App, AppSystem},
+};
+use runome_settings_daemon::{
+    Settings,
+    settings::{MAX_POINTER_SPEED, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT},
 };
 
 use crate::{

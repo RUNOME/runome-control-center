@@ -75,7 +75,7 @@ impl Computer {
             software: known(vec![
                 ("Operating System", system_name()),
                 ("Kernel", Some(format!("Linux {release}"))),
-                ("RNOME Version", Some(env!("CARGO_PKG_VERSION").to_owned())),
+                ("RUNOME Version", Some(env!("CARGO_PKG_VERSION").to_owned())),
             ]),
         }
     }

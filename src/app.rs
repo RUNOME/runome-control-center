@@ -6,14 +6,14 @@ use rlibadwaita::widgets::{
     Answer, ButtonKind, FilePicker, HeaderBar, PickerEvent, PickerKind, Question, ScrollArea, Style, StyleWatch,
     Thumbnails,
 };
-use rnome_settings_daemon::client::{
-    bluetooth::{BluetoothDevice, BluetoothRequest},
-    permissions::Permission,
-    wifi::{Network, WifiRequest},
-};
 use rtk::{
     Color, Rect,
     window::{App, Id, Keysym, Modifiers, Ui, Waker},
+};
+use runome_settings_daemon::client::{
+    bluetooth::{BluetoothDevice, BluetoothRequest},
+    permissions::Permission,
+    wifi::{Network, WifiRequest},
 };
 
 use crate::{

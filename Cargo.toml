@@ -1,14 +1,14 @@
 [package]
-name = "rnome-control-center"
+name = "runome-control-center"
 version = "0.1.0"
-description = "The settings window of the RNOME desktop"
+description = "The settings window of the RUNOME desktop"
 edition = "2024"
 rust-version = "1.100"
 publish = false
 
 [dependencies]
 rlibadwaita = { path = "../rlibadwaita", features = ["widgets"] }
-rnome-settings-daemon = { path = "../rnome-settings-daemon", features = ["client"] }
+runome-settings-daemon = { path = "../runome-settings-daemon", features = ["client"] }
 rtk = { path = "../rtk", features = ["window"] }
 rustix = { version = "1", features = ["fs", "system"] }
 tracing = "0.1"

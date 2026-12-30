@@ -1,9 +1,9 @@
 [Desktop Entry]
 Name=Settings
 Comment=Change how the desktop looks and works
-Exec=rnome-control-center
-TryExec=rnome-control-center
-Icon=org.rnome.Settings
+Exec=runome-control-center
+TryExec=runome-control-center
+Icon=org.runome.Settings
 Type=Application
 Categories=Settings;System;
 Keywords=preferences;wifi;bluetooth;sound;screen;keyboard;mouse;wallpaper;power;

@@ -1,8 +1,8 @@
 //! The page with what programs may do.
 
 use rlibadwaita::widgets::RowContent;
-use rnome_settings_daemon::client::permissions::{Access, Permission, PermissionRequest};
 use rtk::apps::App;
+use runome_settings_daemon::client::permissions::{Access, Permission, PermissionRequest};
 
 use crate::{app::Ask, page::Page, services::Services};
 
