@@ -3,18 +3,10 @@
 use std::fs;
 
 use rlibadwaita::widgets::{Page, RowContent};
-use rtk::{Color, Pixmap, Rect, Size, icons::decode_bitmap};
 
-/// The name of the desktop as a picture, with letters that need a dark place.
-const LOGO: &[u8] = include_bytes!("../data/logo.png");
-const LOGO_SIZE: Size = Size::new(390.0, 54.0);
-const LOGO_PLACE_HEIGHT: f32 = 120.0;
-const LOGO_RADIUS: f32 = 12.0;
-const LOGO_BACKGROUND: Color = Color::from_rgb(0x1E_1E_1E);
 const BYTES_PER_KIB: u64 = 1024;
 
 pub struct Computer {
-    logo: Option<Pixmap>,
     /// Names with what belongs to them, for each group of rows.
     hardware: Vec<(&'static str, String)>,
     software: Vec<(&'static str, String)>,
@@ -71,7 +63,6 @@ impl Computer {
             rows.filter_map(|(name, value)| Some((name, value?))).collect()
         };
         Self {
-            logo: decode_bitmap(LOGO),
             hardware: known(vec![
                 ("Device Name", Some(kernel.nodename().to_string_lossy().into_owned())),
                 ("Processor", processor()),
@@ -87,12 +78,6 @@ impl Computer {
     }
 
     pub fn show(&self, page: &mut Page) {
-        if let Some(logo) = &self.logo {
-            let place = page.space(LOGO_PLACE_HEIGHT);
-            let canvas = &mut *page.ui.canvas;
-            canvas.fill_rounded(place, LOGO_RADIUS, LOGO_BACKGROUND);
-            canvas.draw_picture(logo, Rect::centered_at(place.center(), LOGO_SIZE));
-        }
         for (title, rows) in [("Hardware", &self.hardware), ("Software", &self.software)] {
             page.group(title, rows.len());
             for (name, value) in rows {
