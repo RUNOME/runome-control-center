@@ -332,7 +332,12 @@ impl SettingsWindow {
     }
 
     fn follow_keys(&mut self, ui: &mut Ui) {
-        let goes_back = ui.shortcut(Modifiers::ALT, Keysym::Left) || ui.shortcut(Modifiers::NONE, Keysym::Escape);
+        let back = [
+            (Modifiers::ALT, Keysym::Left),
+            (Modifiers::NONE, Keysym::XF86_Back),
+            (Modifiers::NONE, Keysym::Escape),
+        ];
+        let goes_back = back.into_iter().any(|(modifiers, key)| ui.shortcut(modifiers, key));
         if let Some(parent) = self.panel.parent().filter(|_| goes_back) {
             self.open(ui, parent);
         }
