@@ -1,17 +1,13 @@
 //! The page for the installed applications and what each may do.
 
-use std::{
-    io,
-    os::unix::process::CommandExt,
-    process::{Command, Stdio},
-    thread,
-};
+use std::{io, process::Command};
 
 use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent, TextField};
-use rtk::apps::{App, AppSystem};
+use rtk::apps::{App, AppSystem, start};
 
 use crate::{
-    app::Ask,
+    app::{Ask, show_children},
+    panel::Panel,
     privacy::{answer_text, title},
     services::Services,
 };
@@ -33,16 +29,7 @@ fn open(app: &App) -> io::Result<()> {
     let (program, arguments) = command
         .split_first()
         .ok_or_else(|| io::Error::other("it has no command"))?;
-    let mut child = Command::new(program)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    // Waiting for it keeps the list of processes clean once it ends.
-    thread::spawn(move || child.wait());
-    Ok(())
+    start(Command::new(program).args(arguments))
 }
 
 impl AppsPage {
@@ -57,8 +44,9 @@ impl AppsPage {
     pub fn show(&mut self, page: &mut Page, services: &mut Services) -> Option<Ask> {
         let chosen = self.chosen.as_ref().and_then(|id| self.apps.position(id));
         let Some(app) = chosen.map(|position| self.apps.apps()[position].clone()) else {
+            let ask = show_children(page, Panel::Apps);
             self.show_all(page);
-            return None;
+            return ask;
         };
         let back = RowButton {
             label: "Back",

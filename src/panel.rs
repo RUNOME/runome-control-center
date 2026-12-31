@@ -4,29 +4,34 @@
 pub enum Panel {
     Wifi,
     Network,
+    Proxy,
     Bluetooth,
-    Appearance,
-    Dock,
-    Multitasking,
-    Notifications,
+    Displays,
     Sound,
     Power,
-    Displays,
-    Mouse,
-    Keyboard,
-    DateTime,
-    Accessibility,
+    Multitasking,
+    Appearance,
+    Dock,
     Apps,
     DefaultApps,
+    Notifications,
+    Mouse,
+    Keyboard,
+    Accessibility,
     Privacy,
+    FileHistory,
+    System,
+    Region,
+    DateTime,
     Users,
     About,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 19] = [
+    pub const ALL: [Panel; 23] = [
         Panel::Wifi,
         Panel::Network,
+        Panel::Proxy,
         Panel::Bluetooth,
         Panel::Displays,
         Panel::Sound,
@@ -41,10 +46,42 @@ impl Panel {
         Panel::Keyboard,
         Panel::Accessibility,
         Panel::Privacy,
-        Panel::Users,
+        Panel::FileHistory,
+        Panel::System,
+        Panel::Region,
         Panel::DateTime,
+        Panel::Users,
         Panel::About,
     ];
+
+    /// Returns the page with the row that leads to this one, or nothing for the pages in the list.
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Panel::Proxy => Some(Panel::Network),
+            Panel::DefaultApps => Some(Panel::Apps),
+            Panel::FileHistory => Some(Panel::Privacy),
+            Panel::Region | Panel::DateTime | Panel::Users | Panel::About => Some(Panel::System),
+            _ => None,
+        }
+    }
+
+    /// Returns the page of the list that this one belongs to.
+    pub fn top(self) -> Self {
+        self.parent().unwrap_or(self)
+    }
+
+    /// Says what is on a page that is reached through a row.
+    pub fn summary(self) -> &'static str {
+        match self {
+            Panel::DefaultApps => "The apps that open links, files and media",
+            Panel::FileHistory => "What is remembered and when it is deleted",
+            Panel::Region => "The language of apps and how they write dates and numbers",
+            Panel::DateTime => "Time zone and clock",
+            Panel::Users => "Accounts, passwords and pictures",
+            Panel::About => "Hardware and versions",
+            _ => "",
+        }
+    }
 
     /// Returns whether a line separates it from the pages above.
     pub fn starts_group(self) -> bool {
@@ -59,22 +96,26 @@ impl Panel {
         match self {
             Panel::Wifi => "wifi",
             Panel::Network => "network",
-            Panel::Apps => "apps",
-            Panel::Users => "users",
+            Panel::Proxy => "proxy",
             Panel::Bluetooth => "bluetooth",
-            Panel::Appearance => "appearance",
-            Panel::Dock => "dock",
-            Panel::Multitasking => "multitasking",
-            Panel::Notifications => "notifications",
+            Panel::Displays => "displays",
             Panel::Sound => "sound",
             Panel::Power => "power",
-            Panel::Displays => "displays",
+            Panel::Multitasking => "multitasking",
+            Panel::Appearance => "appearance",
+            Panel::Dock => "dock",
+            Panel::Apps => "apps",
+            Panel::DefaultApps => "default-apps",
+            Panel::Notifications => "notifications",
             Panel::Mouse => "mouse",
             Panel::Keyboard => "keyboard",
-            Panel::DateTime => "date-time",
             Panel::Accessibility => "accessibility",
-            Panel::DefaultApps => "default-apps",
             Panel::Privacy => "privacy",
+            Panel::FileHistory => "file-history",
+            Panel::System => "system",
+            Panel::Region => "region",
+            Panel::DateTime => "date-time",
+            Panel::Users => "users",
             Panel::About => "about",
         }
     }
@@ -87,22 +128,26 @@ impl Panel {
         match self {
             Panel::Wifi => "Wi-Fi",
             Panel::Network => "Network",
-            Panel::Apps => "Apps",
-            Panel::Users => "Users",
+            Panel::Proxy => "Proxy",
             Panel::Bluetooth => "Bluetooth",
-            Panel::Appearance => "Appearance",
-            Panel::Dock => "Dock",
-            Panel::Multitasking => "Multitasking",
-            Panel::Notifications => "Notifications",
+            Panel::Displays => "Displays",
             Panel::Sound => "Sound",
             Panel::Power => "Power",
-            Panel::Displays => "Displays",
+            Panel::Multitasking => "Multitasking",
+            Panel::Appearance => "Appearance",
+            Panel::Dock => "Dock",
+            Panel::Apps => "Apps",
+            Panel::DefaultApps => "Default Apps",
+            Panel::Notifications => "Notifications",
             Panel::Mouse => "Mouse & Touchpad",
             Panel::Keyboard => "Keyboard",
-            Panel::DateTime => "Date & Time",
             Panel::Accessibility => "Accessibility",
-            Panel::DefaultApps => "Default Apps",
-            Panel::Privacy => "Privacy",
+            Panel::Privacy => "Privacy & Security",
+            Panel::FileHistory => "File History & Trash",
+            Panel::System => "System",
+            Panel::Region => "Region & Language",
+            Panel::DateTime => "Date & Time",
+            Panel::Users => "Users",
             Panel::About => "About",
         }
     }
@@ -111,22 +156,26 @@ impl Panel {
         match self {
             Panel::Wifi => "network-wireless-signal-excellent-symbolic",
             Panel::Network => "network-wired-symbolic",
-            Panel::Apps => "view-grid-symbolic",
-            Panel::Users => "system-users-symbolic",
+            Panel::Proxy => "preferences-system-network-proxy-symbolic",
             Panel::Bluetooth => "bluetooth-active-symbolic",
-            Panel::Appearance => "preferences-desktop-appearance-symbolic",
-            Panel::Dock => "view-app-grid-symbolic",
-            Panel::Multitasking => "focus-windows-symbolic",
-            Panel::Notifications => "preferences-system-notifications-symbolic",
+            Panel::Displays => "video-display-symbolic",
             Panel::Sound => "audio-volume-high-symbolic",
             Panel::Power => "battery-level-50-symbolic",
-            Panel::Displays => "video-display-symbolic",
+            Panel::Multitasking => "focus-windows-symbolic",
+            Panel::Appearance => "preferences-desktop-appearance-symbolic",
+            Panel::Dock => "view-app-grid-symbolic",
+            Panel::Apps => "view-grid-symbolic",
+            Panel::DefaultApps => "application-x-executable-symbolic",
+            Panel::Notifications => "preferences-system-notifications-symbolic",
             Panel::Mouse => "input-mouse-symbolic",
             Panel::Keyboard => "input-keyboard-symbolic",
-            Panel::DateTime => "preferences-system-time-symbolic",
             Panel::Accessibility => "preferences-desktop-accessibility-symbolic",
-            Panel::DefaultApps => "application-x-executable-symbolic",
             Panel::Privacy => "preferences-system-privacy-symbolic",
+            Panel::FileHistory => "user-trash-symbolic",
+            Panel::System => "emblem-system-symbolic",
+            Panel::Region => "preferences-desktop-locale-symbolic",
+            Panel::DateTime => "preferences-system-time-symbolic",
+            Panel::Users => "system-users-symbolic",
             Panel::About => "help-about-symbolic",
         }
     }
@@ -142,5 +191,12 @@ mod tests {
             assert_eq!(Panel::from_name(panel.name()), Some(panel));
         }
         assert_eq!(Panel::from_name("Wi-Fi"), None);
+    }
+
+    #[test]
+    fn every_page_is_one_step_away_from_the_list() {
+        for panel in Panel::ALL {
+            assert_eq!(panel.top().parent(), None, "{panel:?}");
+        }
     }
 }

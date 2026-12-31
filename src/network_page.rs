@@ -6,12 +6,7 @@ use runome_settings_daemon::client::{
     wired::{WiredDevice, WiredRequest},
 };
 
-use crate::{
-    app::{Ask, SubPage},
-    forms::Asked,
-    proxy::Proxy,
-    services::Services,
-};
+use crate::{app::Ask, forms::Asked, panel::Panel, proxy::Proxy, services::Services};
 
 const MBPS_PER_GBPS: u32 = 1000;
 
@@ -123,7 +118,7 @@ fn show_proxy(page: &mut Page, proxy: &Proxy) -> Option<Ask> {
         return None;
     }
     page.choice(content, proxy.mode().name())
-        .then_some(Ask::Open(SubPage::Proxy))
+        .then_some(Ask::Open(Panel::Proxy))
 }
 
 pub fn show(page: &mut Page, services: &mut Services, proxy: &Proxy) -> Option<Ask> {

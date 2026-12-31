@@ -7,9 +7,14 @@ use runome_settings_daemon::{
     settings::{HOURS_PER_DAY, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT, hour_text},
 };
 
+use crate::file_history::days_text;
+
 const NEVER: u32 = 0;
 const LOCK_MINUTES: [u32; 9] = [NEVER, 1, 2, 3, 5, 10, 15, 30, 60];
 const SUSPEND_MINUTES: [u32; 8] = [NEVER, 5, 15, 30, 45, 60, 90, 120];
+const FOREVER: u32 = 0;
+const HISTORY_DAYS: [u32; 4] = [1, 7, 30, FOREVER];
+const TRASH_DAYS: [u32; 5] = [1, 7, 14, 30, 90];
 const AUTOMATIC_SCALE: u32 = 0;
 const SCALE_STEP_PERCENT: usize = 25;
 
@@ -49,6 +54,8 @@ pub enum Choice {
     InputMethod,
     NightLightStart,
     NightLightEnd,
+    HistoryDays,
+    TrashDays,
 }
 
 pub fn minutes_text(minutes: u32) -> String {
@@ -103,6 +110,8 @@ impl Choice {
             Choice::InputMethod => "Input Method",
             Choice::NightLightStart => "Night Light From",
             Choice::NightLightEnd => "Night Light To",
+            Choice::HistoryDays => "Keep For",
+            Choice::TrashDays => "Delete After",
         }
     }
 
@@ -125,6 +134,8 @@ impl Choice {
             Choice::Scale => with_position(&scales(), settings.scale_percent, scale_text),
             Choice::NightLightStart => hours(settings.night_light_start_hour),
             Choice::NightLightEnd => hours(settings.night_light_end_hour),
+            Choice::HistoryDays => with_position(&HISTORY_DAYS, settings.history_days, days_text),
+            Choice::TrashDays => with_position(&TRASH_DAYS, settings.trash_days, days_text),
             Choice::KeyboardLayout => {
                 let layouts = installed.layouts.iter().map(|layout| (&layout.name, &layout.code));
                 with_none(layouts::OWN_LAYOUT, layouts, &settings.keyboard_layout)
@@ -149,6 +160,8 @@ impl Choice {
             Choice::Scale => settings.scale_percent = scales()[position],
             Choice::NightLightStart => settings.night_light_start_hour = hour_at(position),
             Choice::NightLightEnd => settings.night_light_end_hour = hour_at(position),
+            Choice::HistoryDays => settings.history_days = HISTORY_DAYS[position],
+            Choice::TrashDays => settings.trash_days = TRASH_DAYS[position],
             Choice::KeyboardLayout => {
                 let layout = position.checked_sub(1).and_then(|index| installed.layouts.get(index));
                 settings.keyboard_layout = layout.map(|layout| layout.code.clone()).unwrap_or_default();
@@ -199,6 +212,8 @@ mod tests {
             Choice::InputMethod,
             Choice::NightLightStart,
             Choice::NightLightEnd,
+            Choice::HistoryDays,
+            Choice::TrashDays,
         ] {
             let (names, used) = choice.items(&settings, &installed);
             assert!(used.is_some(), "{choice:?} has no default");

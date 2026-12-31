@@ -1,4 +1,4 @@
-//! The pages for Wi-Fi, Bluetooth and sound.
+//! The pages for Bluetooth and sound.
 
 use std::{
     path::Path,
@@ -10,12 +10,11 @@ use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
     sound::{Direction, Level, SoundDevice},
-    wifi::{Network, Protection, WifiRequest},
 };
 
 use tracing::warn;
 
-use crate::{app::Ask, forms::Asked, services::Services};
+use crate::{app::Ask, services::Services};
 
 const WIDE_BUTTON: f32 = 104.0;
 const NARROW_BUTTON: f32 = 78.0;
@@ -33,89 +32,6 @@ const FORGET: RowButton = RowButton {
     width: NARROW_BUTTON,
     kind: ButtonKind::Destructive,
 };
-
-fn network_detail(network: &Network) -> &'static str {
-    match network.protection {
-        _ if network.is_connected => "Connected",
-        Protection::None => "Not protected, others can read along",
-        _ if network.is_known => "Saved",
-        Protection::Account => "Account needed",
-        Protection::Outdated => "Outdated protection, others can read along",
-        Protection::EncryptedOpen => "No password",
-        Protection::Password | Protection::NewPassword => "Password needed",
-    }
-}
-
-pub fn show_wifi(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    let state = services.wifi.state().clone();
-    if !state.has_card {
-        page.message(
-            "network-wireless-offline-symbolic",
-            "No Wi-Fi",
-            "There is no wireless card, or NetworkManager does not run.",
-        );
-        return None;
-    }
-    page.group("", 1);
-    let content = RowContent {
-        title: "Wi-Fi",
-        ..RowContent::default()
-    };
-    if page.switch(content, state.is_on) {
-        services.wifi.request(WifiRequest::Power(!state.is_on));
-    }
-    if !state.is_on {
-        return None;
-    }
-    let is_busy = services.wifi.is_busy();
-    page.group("Networks", state.networks.len() + 1);
-    let search = RowContent {
-        title: if is_busy { "Working…" } else { "Networks in Reach" },
-        ..RowContent::default()
-    };
-    if page
-        .buttons("search", search, &[normal("Search", NARROW_BUTTON)])
-        .is_some()
-        && !is_busy
-    {
-        services.wifi.request(WifiRequest::Search);
-    }
-    let mut ask = None;
-    for network in &state.networks {
-        let content = RowContent {
-            symbol: Some(network.symbol()),
-            title: &network.name,
-            subtitle: network_detail(network),
-            ..RowContent::default()
-        };
-        let first = if network.is_connected { "Disconnect" } else { "Connect" };
-        let buttons = [normal(first, WIDE_BUTTON), FORGET];
-        let shown = if network.is_known { &buttons[..] } else { &buttons[..1] };
-        match page.buttons(&network.name, content, shown).filter(|_| !is_busy) {
-            Some(0) if network.is_connected => services.wifi.request(WifiRequest::Disconnect),
-            Some(0) => {
-                ask = login_question(network);
-                if ask.is_none() {
-                    services.wifi.request(WifiRequest::Connect(network.clone(), None));
-                }
-            }
-            Some(_) => ask = Some(Ask::ForgetNetwork(network.clone())),
-            None => {}
-        }
-    }
-    ask
-}
-
-/// Returns the form for what a network wants to know, or nothing when the computer can just join it.
-pub fn login_question(network: &Network) -> Option<Ask> {
-    let asked = match network.protection {
-        _ if network.is_known => return None,
-        Protection::Account => Asked::NetworkAccount(network.clone()),
-        protection if protection.needs_password() => Asked::NetworkPassword(network.clone()),
-        _ => return None,
-    };
-    Some(Ask::Form(asked))
-}
 
 fn device_detail(device: &BluetoothDevice) -> &'static str {
     match (device.is_connected, device.is_paired) {

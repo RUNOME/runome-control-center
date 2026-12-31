@@ -1,14 +1,12 @@
 //! The page for the style, the accent color and the background.
 
-use std::path::Path;
-
 use rlibadwaita::{
-    Accent, ColorScheme, Palette,
+    Accent, ColorScheme, Palette, draw_dunes,
     widgets::{Page, Thumbnails},
 };
 use rtk::reader::PartKind;
 use rtk::{Align, Color, Point, Rect, Size, window::Id};
-use runome_settings_daemon::settings::AccentColor;
+use runome_settings_daemon::settings::{AccentColor, Background};
 
 use crate::{
     app::Ask,
@@ -46,10 +44,19 @@ fn covering(place: Rect, picture: &rtk::Pixmap) -> Rect {
     Rect::centered_at(place.center(), Size::new(width * factor, height * factor))
 }
 
-/// Fills a rounded place with a picture, or with a plain color until it is ready.
-fn draw_picture(page: &mut Page, place: Rect, file: Option<&Path>, thumbnails: &mut Thumbnails) {
+/// Fills a rounded place with a background, where a picture is a plain color until it is ready.
+fn draw_background(
+    page: &mut Page,
+    place: Rect,
+    background: Background,
+    scheme: ColorScheme,
+    thumbnails: &mut Thumbnails,
+) {
     // Pictures out of sight are not read, because there can be many.
-    let file = file.filter(|_| page.is_visible(place));
+    let file = match background {
+        Background::Picture(file) if page.is_visible(place) => Some(file),
+        _ => None,
+    };
     let picture = file.and_then(|file| {
         let changed_at = file.metadata().and_then(|data| data.modified()).ok();
         let longest_px = (place.width * page.ui.canvas.scale()).ceil() as u32;
@@ -57,6 +64,10 @@ fn draw_picture(page: &mut Page, place: Rect, file: Option<&Path>, thumbnails: &
     });
     let color = page.style.palette.control;
     page.ui.canvas.draw_rounded(place, CARD_RADIUS, |canvas| {
+        if background == Background::Standard {
+            draw_dunes(canvas, place, scheme);
+            return;
+        }
         canvas.fill(place, color);
         if let Some(picture) = picture {
             canvas.draw_picture(&picture, covering(place, &picture));
@@ -129,7 +140,7 @@ fn show_styles(page: &mut Page, services: &mut Services, thumbnails: &mut Thumbn
         let is_dark = scheme == ColorScheme::Dark;
         let (picture, label) = place.split_top(HEIGHT);
         let picture = picture.inset(RING_GAP + RING_WIDTH);
-        draw_picture(page, picture, settings.wallpaper_file(), thumbnails);
+        draw_background(page, picture, settings.background(), scheme, thumbnails);
         draw_windows(page, picture, scheme, accent_of(settings.accent));
         if pick(
             page,
@@ -179,8 +190,8 @@ fn show_accents(page: &mut Page, services: &mut Services) {
 /// Something to pick as the background.
 enum Tile<'a> {
     Add,
-    Plain,
-    Picture(&'a Path, &'a Path),
+    /// A background and what stands for it in the list.
+    Choice(Background<'a>, Background<'a>),
 }
 
 fn show_backgrounds(
@@ -193,26 +204,33 @@ fn show_backgrounds(
     const HEIGHT: f32 = 112.0;
     const SYMBOL_ROOM: f32 = 26.0;
     let settings = services.settings.settings().clone();
-    let used = settings.wallpaper_file();
-    let is_installed = |file: &Path| backgrounds.installed.iter().any(|known| known.file == file);
-    let mut tiles = vec![Tile::Add, Tile::Plain];
-    tiles.extend(
-        used.filter(|file| !is_installed(file))
-            .map(|file| Tile::Picture(file, file)),
-    );
+    let used = settings.background();
+    let same = |background| Tile::Choice(background, background);
+    let mut tiles = vec![Tile::Add, same(Background::Standard), same(Background::Plain)];
+    if let Background::Picture(file) = used
+        && backgrounds.installed.iter().all(|known| known.file != file)
+    {
+        tiles.push(same(used));
+    }
     let installed = backgrounds.installed.iter();
-    tiles.extend(installed.map(|known| Tile::Picture(&known.file, &known.preview)));
+    tiles.extend(
+        installed.map(|known| Tile::Choice(Background::Picture(&known.file), Background::Picture(&known.preview))),
+    );
     page.title("Background");
     let mut asks = false;
     for line in tiles.chunks(COLUMNS) {
         for (tile, place) in line.iter().zip(page.columns(COLUMNS, HEIGHT)) {
             let place = place.inset(RING_GAP);
-            let (name, file, preview) = match tile {
-                Tile::Add => ("Add Picture…", None, None),
-                Tile::Plain => ("Plain Color", None, None),
-                Tile::Picture(file, preview) => ("", Some(*file), Some(*preview)),
+            let (background, preview) = match tile {
+                Tile::Add => (None, Background::Plain),
+                Tile::Choice(background, preview) => (Some(*background), *preview),
             };
-            draw_picture(page, place, preview, thumbnails);
+            draw_background(page, place, preview, page.style.scheme, thumbnails);
+            let name = match background {
+                None => "Add Picture…",
+                Some(Background::Plain) => "Plain Color",
+                _ => "",
+            };
             if matches!(tile, Tile::Add) {
                 let symbol = Rect::new(place.x, place.y, place.width, place.height - SYMBOL_ROOM);
                 let color = page.style.palette.text;
@@ -225,21 +243,16 @@ fn show_backgrounds(
                 .text
                 .draw(page.ui.canvas, name, if is_add { lower } else { place }, style);
             // Pictures show no name, so screen readers get the name of the file.
-            let stem = file.and_then(|file| file.file_stem()).unwrap_or_default();
-            let said = format!("{name} {}", stem.to_string_lossy());
-            if pick(
-                page,
-                Id::new(("background", name, file)),
-                place,
-                &said,
-                !is_add && file == used,
-            ) {
-                let chosen = file.map(|file| file.to_string_lossy().into_owned());
-                asks |= is_add;
-                if !is_add {
-                    services
-                        .settings
-                        .change(|settings| settings.wallpaper = chosen.unwrap_or_default());
+            let said = match background {
+                Some(Background::Picture(file)) => file.file_stem().unwrap_or_default().to_string_lossy(),
+                Some(Background::Standard) => "Dunes".into(),
+                _ => name.into(),
+            };
+            let id = Id::new(("background", format!("{background:?}")));
+            if pick(page, id, place, &said, background == Some(used)) {
+                match background {
+                    Some(background) => services.settings.change(|settings| settings.set_background(background)),
+                    None => asks = true,
                 }
             }
         }

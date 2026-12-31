@@ -1,8 +1,8 @@
 //! The list of pages with the search above it.
 
-use rlibadwaita::widgets::{FieldEvent, ScrollArea, Style, TextField};
+use rlibadwaita::widgets::{FieldEvent, ScrollArea, Style, TextField, symbol_button};
 use rtk::{
-    Align, Color, Rect,
+    Align, Color, Point, Rect, Size,
     reader::PartKind,
     window::{Id, Keysym, Modifiers, Ui},
 };
@@ -13,6 +13,7 @@ use crate::{
 };
 
 const HEADER_HEIGHT: f32 = 46.0;
+const HEADER_BUTTON: f32 = 34.0;
 const SEARCH_HEIGHT: f32 = 34.0;
 const ITEM_HEIGHT: f32 = 38.0;
 /// A found setting has a second line with its page.
@@ -36,10 +37,18 @@ struct Item {
     has_line_above: bool,
 }
 
+/// What the user did in the list.
+pub enum SidebarEvent {
+    Open(Panel),
+    /// The main menu is wanted below this button.
+    OpenMenu(Rect),
+}
+
 #[derive(Default)]
 pub struct Sidebar {
     scroll: ScrollArea,
     search: TextField,
+    has_search: bool,
     /// The page whose name was brought into view last.
     revealed: Option<Panel>,
 }
@@ -94,12 +103,22 @@ fn draw_item(ui: &mut Ui, style: &Style, row: Rect, item: Item) {
 }
 
 impl Sidebar {
+    const SEARCH_FIELD: &str = "search settings";
+
+    /// Shows the field for searching, or takes it away again.
+    pub fn toggle_search(&mut self, ui: &mut Ui) {
+        if self.has_search {
+            self.clear(ui);
+        } else {
+            self.has_search = true;
+            ui.focus(Id::new(Self::SEARCH_FIELD));
+            ui.refresh();
+        }
+    }
+
     /// Draws the field for searching and returns whether its first result is wanted.
     fn show_search(&mut self, ui: &mut Ui, style: &Style, area: Rect) -> bool {
-        let field = Id::new("search settings");
-        if ui.shortcut(Modifiers::CTRL, Keysym::f) {
-            ui.focus(field);
-        }
+        let field = Id::new(Self::SEARCH_FIELD);
         let place = Rect::new(area.x + PADDING, area.y, area.width - PADDING * 2.0, SEARCH_HEIGHT);
         match self.search.show(ui, style, field, place, "Search Settings") {
             Some(FieldEvent::Changed) => {
@@ -118,26 +137,77 @@ impl Sidebar {
 
     fn clear(&mut self, ui: &mut Ui) {
         self.search.set_text("");
+        self.has_search = false;
         self.scroll = ScrollArea::default();
         self.revealed = None;
         ui.refresh();
     }
 
-    /// Draws the list and returns the page the user wants to see.
-    pub fn show(&mut self, ui: &mut Ui, style: &Style, area: Rect, panels: &[Panel], shown: Panel) -> Option<Panel> {
+    /// Draws the title with a button on each side, and returns whether the menu is wanted at which place.
+    fn show_header(&mut self, ui: &mut Ui, style: &Style, area: Rect) -> Option<Rect> {
+        let place = |x: f32| Rect::centered_at(Point::new(x, area.center().y), Size::new(HEADER_BUTTON, HEADER_BUTTON));
+        let search = place(area.x + PADDING + HEADER_BUTTON / 2.0);
+        let menu = place(area.right() - PADDING - HEADER_BUTTON / 2.0);
+        ui.name_next("Search");
+        let toggle = symbol_button(
+            ui,
+            style,
+            Id::new("search"),
+            search,
+            "edit-find-symbolic",
+            self.has_search,
+        );
+        if toggle.is_clicked || ui.shortcut(Modifiers::CTRL, Keysym::f) {
+            self.toggle_search(ui);
+        }
+        ui.text
+            .draw(ui.canvas, "Settings", area, style.bold().align(Align::Center));
+        ui.name_next("Main Menu");
+        let opener = symbol_button(ui, style, Id::new("main menu"), menu, "open-menu-symbolic", false);
+        (opener.is_clicked || ui.shortcut(Modifiers::NONE, Keysym::F10)).then_some(menu)
+    }
+
+    /// Draws the list and returns what the user wants.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        style: &Style,
+        area: Rect,
+        panels: &[Panel],
+        shown: Panel,
+    ) -> Option<SidebarEvent> {
         ui.canvas.fill(area, style.palette.sidebar);
         let edge = Rect::new(area.right() - 1.0, area.y, 1.0, area.height);
         ui.canvas.fill(edge, style.palette.popover_border);
         let (title, rest) = area.split_top(HEADER_HEIGHT);
-        ui.text
-            .draw(ui.canvas, "Settings", title, style.bold().align(Align::Center));
-        let (search_area, list) = rest.split_top(SEARCH_HEIGHT + PADDING);
-        let wants_first = self.show_search(ui, style, search_area);
+        if let Some(menu) = self.show_header(ui, style, title) {
+            return Some(SidebarEvent::OpenMenu(menu));
+        }
+        let search_height = if self.has_search { SEARCH_HEIGHT + PADDING } else { 0.0 };
+        let (search_area, list) = rest.split_top(search_height);
+        let wants_first = self.has_search && self.show_search(ui, style, search_area);
+        self.show_list(ui, style, list, panels, (shown, wants_first))
+            .map(SidebarEvent::Open)
+    }
+
+    fn show_list(
+        &mut self,
+        ui: &mut Ui,
+        style: &Style,
+        list: Rect,
+        panels: &[Panel],
+        (shown, wants_first): (Panel, bool),
+    ) -> Option<Panel> {
         let is_searching = !self.search.text().trim().is_empty();
         let items = if is_searching {
             found_items(&search::find(self.search.text(), panels))
         } else {
-            page_items(panels)
+            let listed: Vec<Panel> = panels
+                .iter()
+                .copied()
+                .filter(|panel| panel.parent().is_none())
+                .collect();
+            page_items(&listed)
         };
         if items.is_empty() {
             let (line, _) = list.split_top(ITEM_HEIGHT * 2.0);

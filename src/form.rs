@@ -16,6 +16,8 @@ enum Content {
         chosen: usize,
     },
     Switch(bool),
+    /// Something the user can only read.
+    Fact(String),
 }
 
 struct Line {
@@ -29,6 +31,8 @@ pub enum FormEvent {
     Confirmed,
     /// The user wants to delete what the form is about.
     Removed,
+    /// The user wants to give it to somebody else.
+    Shared,
     Cancelled,
 }
 
@@ -39,6 +43,8 @@ pub struct Form {
     lines: Vec<Line>,
     /// The text of the button that deletes what the form is about.
     remove: Option<&'static str>,
+    /// The text of the button that gives it to somebody else.
+    share: Option<&'static str>,
     dialog: Dialog,
     /// The line whose answers are listed now.
     open: Option<(usize, Chooser)>,
@@ -53,6 +59,7 @@ impl Form {
             confirm,
             lines: Vec::new(),
             remove: None,
+            share: None,
             dialog: Dialog::default(),
             open: None,
             is_new: true,
@@ -90,9 +97,20 @@ impl Form {
         self.line(label, Content::Switch(is_on))
     }
 
+    pub fn fact(self, label: &'static str, text: impl Into<String>) -> Self {
+        self.line(label, Content::Fact(text.into()))
+    }
+
     pub fn with_removal(self, label: &'static str) -> Self {
         Self {
             remove: Some(label),
+            ..self
+        }
+    }
+
+    pub fn with_sharing(self, label: &'static str) -> Self {
+        Self {
+            share: Some(label),
             ..self
         }
     }
@@ -137,6 +155,7 @@ impl Form {
             confirm,
             lines,
             remove,
+            share,
             dialog,
             open,
             is_new,
@@ -147,7 +166,7 @@ impl Form {
             kind: ButtonKind::Suggested,
             is_ready: problem.is_none(),
         };
-        let mut is_removed = false;
+        let mut other = None;
         let (wanted, event) = ui.covered(open.is_some(), |ui| {
             dialog.show(ui, style, bar, |page| {
                 if !body.is_empty() {
@@ -157,9 +176,15 @@ impl Form {
                     page.focus_next();
                 }
                 let wanted = show_lines(page, lines, problem);
-                if let Some(label) = remove {
-                    page.group("", 1);
-                    is_removed = page.button_row(label, ButtonKind::Destructive);
+                let buttons = [
+                    (*share, ButtonKind::Normal, FormEvent::Shared),
+                    (*remove, ButtonKind::Destructive, FormEvent::Removed),
+                ];
+                for (label, kind, event) in buttons {
+                    if let Some(label) = label {
+                        page.group("", 1);
+                        other = page.button_row(label, kind).then_some(event).or(other);
+                    }
                 }
                 wanted
             })
@@ -183,8 +208,8 @@ impl Form {
             ui.refresh();
             return None;
         }
-        if is_removed {
-            return Some(FormEvent::Removed);
+        if other.is_some() {
+            return other;
         }
         event.map(|event| match event {
             DialogEvent::Accepted => FormEvent::Confirmed,
@@ -217,6 +242,7 @@ fn show_lines(page: &mut Page, lines: &mut [Line], problem: Option<&str>) -> Opt
                 };
                 page.entry(&label, field);
             }
+            Content::Fact(text) => page.value(named(line.label), text),
             Content::Switch(is_on) => *is_on ^= page.switch(named(line.label), *is_on),
             Content::Choice { answers, chosen } => {
                 if page.drop_down(named(line.label), answers[*chosen]) {

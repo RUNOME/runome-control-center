@@ -4,7 +4,11 @@ use rlibadwaita::widgets::{Page, RowContent};
 use rtk::apps::App;
 use runome_settings_daemon::client::permissions::{Access, Permission, PermissionRequest};
 
-use crate::{app::Ask, services::Services};
+use crate::{
+    app::{Ask, show_children},
+    panel::Panel,
+    services::Services,
+};
 
 const ALLOWED: &str = "Allowed";
 const DENIED: &str = "Not Allowed";
@@ -57,13 +61,17 @@ fn app_name<'a>(apps: &'a [App], id: &'a str) -> &'a str {
 }
 
 pub fn show(page: &mut Page, services: &Services, apps: &[App]) -> Option<Ask> {
+    let mut ask = show_children(page, Panel::Privacy);
     let permissions = services.permissions.state();
     if permissions.is_empty() {
-        let text = "Programs that ask for the camera, the location or screenshots appear here.";
-        page.message("preferences-system-privacy-symbolic", "No Permissions Yet", text);
-        return None;
+        page.explained_group(
+            "Permissions",
+            "Programs that ask for the camera, the location or screenshots appear here.",
+            1,
+        );
+        page.nothing("None yet");
+        return ask;
     }
-    let mut ask = None;
     for access in Access::ALL {
         let answers: Vec<_> = permissions.iter().filter(|answer| answer.access == access).collect();
         if answers.is_empty() {

@@ -10,6 +10,7 @@ mod default_apps;
 mod devices;
 mod displays;
 mod dock;
+mod file_history;
 mod form;
 mod forms;
 mod hardware;
@@ -22,13 +23,16 @@ mod power;
 mod preferences;
 mod privacy;
 mod proxy;
+mod region;
 mod screen_model;
 mod search;
 mod services;
+mod share;
 mod shortcuts;
 mod sidebar;
 mod users_page;
 mod wallpapers;
+mod wifi_page;
 
 use std::{env, process::ExitCode};
 

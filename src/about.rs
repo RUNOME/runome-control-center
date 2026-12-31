@@ -45,7 +45,7 @@ fn processor() -> Option<String> {
 }
 
 /// Returns the name of a device in the list of all devices for computers.
-fn device_name(list: &str, vendor: &str, device: &str) -> Option<String> {
+fn card_name(list: &str, vendor: &str, device: &str) -> Option<String> {
     let mut lines = list.lines().skip_while(|line| !line.starts_with(vendor));
     let vendor_name = lines.next()?.strip_prefix(vendor)?.trim();
     let devices = lines.take_while(|line| line.starts_with('\t') || line.starts_with('#'));
@@ -72,13 +72,18 @@ fn graphics() -> Option<String> {
             Some(text.trim().trim_start_matches("0x").to_owned())
         };
         let name = id("vendor").zip(id("device"));
-        let name = name.and_then(|(vendor, device)| device_name(&list, &vendor, &device));
+        let name = name.and_then(|(vendor, device)| card_name(&list, &vendor, &device));
         names.extend(name.filter(|name| !names.contains(name)));
     }
     (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// Returns what the maker calls this computer.
+/// Returns the name of this computer in networks.
+pub fn device_name() -> String {
+    rustix::system::uname().nodename().to_string_lossy().into_owned()
+}
+
 fn model() -> Option<String> {
     let read = |name: &str| {
         let text = fs::read_to_string(format!("/sys/class/dmi/id/{name}")).ok()?;
@@ -113,7 +118,7 @@ impl Computer {
         };
         Self {
             hardware: known(vec![
-                ("Device Name", Some(kernel.nodename().to_string_lossy().into_owned())),
+                ("Device Name", Some(device_name())),
                 ("Model", model()),
                 ("Processor", processor()),
                 ("Graphics", graphics()),
@@ -161,9 +166,9 @@ mod tests {
     fn graphics_cards_have_the_name_on_the_box() {
         let list = "8086  Intel Corporation\n\t0001  Other\n10de  NVIDIA Corporation\n\t1401  GM206 [GeForce GTX 960]\n\t\t1043 8520  Strix\n\
             \t1402  GM206 [GeForce GTX 950]\n10df  Emulex\n\t1403  Else\n";
-        let name = device_name(list, "10de", "1402");
+        let name = card_name(list, "10de", "1402");
         assert_eq!(name.as_deref(), Some("NVIDIA GeForce GTX 950"));
-        assert_eq!(device_name(list, "10de", "1403"), None);
+        assert_eq!(card_name(list, "10de", "1403"), None);
     }
 
     #[test]

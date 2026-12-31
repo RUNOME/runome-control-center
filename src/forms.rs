@@ -7,14 +7,17 @@ use runome_settings_daemon::client::{
     pairing::{PairingQuestion, PairingStep},
     tunnels::{Tunnel, TunnelRequest},
     users::{NewUser, User, UsersRequest},
-    wifi::{Account, AccountMethod, Login, Network, NetworkTrust, Protection, WifiRequest},
+    wifi::{
+        Account, AccountMethod, Hotspot, Login, Network, NetworkTrust, Protection, SavedNetwork, WifiDetails,
+        WifiRequest,
+    },
     wired::{ManualAddress, WiredDevice, WiredRequest},
     wireguard::{Address, Peer, WireGuard, parts},
 };
 
 use runome_settings_daemon::shortcuts::OwnShortcut;
 
-use crate::{form::Form, services::Services};
+use crate::{about, form::Form, services::Services, wifi_page};
 
 /// The shortest and longest password that most networks allow.
 const PASSWORD_BYTES: std::ops::RangeInclusive<usize> = 8..=63;
@@ -53,6 +56,18 @@ const SHARED_KEY: &str = "Shared Key, if There Is One";
 const NETWORKS: &str = "Networks Behind It";
 const AUTOMATIC: &str = "Connect Automatically";
 const EVERYTHING: &str = "0.0.0.0/0, ::/0";
+const NETWORK_NAME: &str = "Network Name";
+const SECURITY: &str = "Security";
+/// The protection of hidden networks, in the order of the list.
+const PROTECTIONS: [(Protection, &str); 4] = [
+    (Protection::Password, "WPA & WPA2 Personal"),
+    (Protection::NewPassword, "WPA3 Personal"),
+    (Protection::EncryptedOpen, "Enhanced Open"),
+    (Protection::None, "None"),
+];
+/// The longest name of a network.
+const MAX_NETWORK_NAME_BYTES: usize = 32;
+const MHZ_PER_GHZ: f32 = 1000.0;
 
 const BY_DOMAIN: usize = 0;
 const BY_CERTIFICATE: usize = 1;
@@ -63,6 +78,10 @@ const ADMIN: usize = 1;
 pub enum Asked {
     NetworkPassword(Network),
     NetworkAccount(Network),
+    /// A saved network with its signal in percent and its protection while it is in reach, and with more while it is used.
+    NetworkDetails(SavedNetwork, Option<(u8, Protection)>, Option<WifiDetails>),
+    HiddenNetwork,
+    NewHotspot,
     Address(WiredDevice),
     NewTunnel,
     /// The name of a tunnel and when it starts.
@@ -97,6 +116,68 @@ fn is_login(text: &str) -> bool {
     let is_first = |letter: char| letter.is_ascii_lowercase() || letter == '_';
     let is_later = |letter: char| is_first(letter) || letter.is_ascii_digit() || letter == '-';
     text.starts_with(is_first) && text.chars().all(is_later) && text.len() <= MAX_LOGIN_LETTERS
+}
+
+/// Returns what a signal of so many percent is worth.
+fn signal_text(percent: u8) -> &'static str {
+    const EXCELLENT: u8 = 80;
+    const GOOD: u8 = 55;
+    const FAIR: u8 = 30;
+    match percent {
+        EXCELLENT.. => "Excellent",
+        GOOD.. => "Good",
+        FAIR.. => "OK",
+        _ => "Weak",
+    }
+}
+
+fn protection_text(protection: Protection) -> &'static str {
+    match protection {
+        Protection::Account => "Enterprise",
+        Protection::Outdated => "WEP, Not Safe",
+        _ => {
+            let known = PROTECTIONS.iter().find(|(known, _)| *known == protection);
+            known.map_or("None", |(_, name)| name)
+        }
+    }
+}
+
+fn details_form(saved: &SavedNetwork, signal: Option<(u8, Protection)>, details: Option<&WifiDetails>) -> Form {
+    let mut form = Form::new(&saved.name, "", "Apply").switch(AUTOMATIC, saved.is_automatic);
+    if let Some((percent, protection)) = signal {
+        form = form
+            .fact("Signal Strength", signal_text(percent))
+            .fact(SECURITY, protection_text(protection));
+    }
+    if let Some(details) = details {
+        let addresses = &details.addresses;
+        let facts = [
+            ("Link Speed", format!("{} Mbit/s", details.speed_mbps)),
+            (
+                "Frequency",
+                format!("{:.1} GHz", details.frequency_mhz as f32 / MHZ_PER_GHZ),
+            ),
+            ("IP Address", addresses.own.join(", ")),
+            ("Hardware Address", details.hardware_address.clone()),
+            ("Default Route", addresses.gateway.clone()),
+            (NAME_SERVERS, addresses.name_servers.join(", ")),
+        ];
+        for (label, text) in facts {
+            if !text.is_empty() {
+                form = form.fact(label, text);
+            }
+        }
+    }
+    let can_share = signal.is_none_or(|(_, protection)| protection != Protection::Account);
+    if can_share {
+        form = form.with_sharing("Share Network…");
+    }
+    form.with_removal("Forget Connection")
+}
+
+fn network_name_problem(form: &Form) -> Option<&'static str> {
+    let length = form.typed(NETWORK_NAME).len();
+    (!(1..=MAX_NETWORK_NAME_BYTES).contains(&length)).then_some("A network name has 1 to 32 letters.")
 }
 
 /// Reads an address such as `192.0.2.7/24`.
@@ -246,6 +327,21 @@ impl Asked {
                     .text(DOMAIN, "", "example.edu")
                     .text(CERTIFICATE, "", "/home/…/network.pem")
             }
+            Asked::NetworkDetails(saved, signal, details) => details_form(saved, *signal, details.as_ref()),
+            Asked::HiddenNetwork => Form::new("Connect to Hidden Network", "", "Connect")
+                .text(NETWORK_NAME, "", "")
+                .choice(SECURITY, &PROTECTIONS.map(|(_, name)| name), 0)
+                .secret(PASSWORD),
+            Asked::NewHotspot => {
+                let body = "Other devices can use the internet of this computer. Its own Wi-Fi connection ends.";
+                let password = wifi_page::new_password().unwrap_or_else(|error| {
+                    tracing::warn!(%error, "There is no suggestion for a password");
+                    String::new()
+                });
+                Form::new("Turn On Wi-Fi Hotspot", body, "Turn On")
+                    .text(NETWORK_NAME, &about::device_name(), "")
+                    .text(PASSWORD, &password, "")
+            }
             Asked::Address(device) => {
                 let first = device.addresses.first().map_or("", String::as_str);
                 Form::new(
@@ -313,6 +409,10 @@ impl Asked {
                 form.show_line(DOMAIN, form.chosen(TRUST) == BY_DOMAIN);
                 form.show_line(CERTIFICATE, form.chosen(TRUST) == BY_CERTIFICATE);
             }
+            Asked::HiddenNetwork => {
+                let (protection, _) = PROTECTIONS[form.chosen(SECURITY)];
+                form.show_line(PASSWORD, protection.needs_password());
+            }
             Asked::Address(_) => {
                 for label in [ADDRESS, GATEWAY, NAME_SERVERS] {
                     form.show_line(label, form.chosen(ADDRESS_FROM) == MANUAL);
@@ -330,6 +430,15 @@ impl Asked {
                 (!is_ready).then_some("The password is not complete yet.")
             }
             Asked::NetworkAccount(_) => account_problem(form),
+            Asked::NetworkDetails(..) => None,
+            Asked::HiddenNetwork | Asked::NewHotspot => {
+                let protection = match self {
+                    Asked::HiddenNetwork => PROTECTIONS[form.chosen(SECURITY)].0,
+                    _ => Protection::Password,
+                };
+                let is_ready = !protection.needs_password() || is_possible(protection, form.typed(PASSWORD));
+                network_name_problem(form).or((!is_ready).then_some("The password needs at least 8 letters."))
+            }
             Asked::Address(_) if form.chosen(ADDRESS_FROM) == MANUAL => manual_address(form).err(),
             Asked::Address(_) => None,
             Asked::NewTunnel => tunnel(form).err(),
@@ -377,6 +486,23 @@ impl Asked {
                     .wifi
                     .request(WifiRequest::Connect(network.clone(), Some(login)));
             }
+            Asked::NetworkDetails(saved, ..) => {
+                let is_automatic = form.is_on(AUTOMATIC);
+                if is_automatic != saved.is_automatic {
+                    let request = WifiRequest::SetAutomatic(saved.clone(), is_automatic);
+                    services.wifi.request(request);
+                }
+            }
+            Asked::HiddenNetwork => {
+                let (protection, _) = PROTECTIONS[form.chosen(SECURITY)];
+                let login = protection.needs_password().then(|| Login::Password(password()));
+                let network = Network::hidden(form.typed(NETWORK_NAME), protection);
+                services.wifi.request(WifiRequest::Connect(network, login));
+            }
+            Asked::NewHotspot => services.wifi.request(WifiRequest::StartHotspot(Hotspot {
+                name: form.typed(NETWORK_NAME).to_owned(),
+                password: password(),
+            })),
             Asked::Address(device) => {
                 let address = (form.chosen(ADDRESS_FROM) == MANUAL).then(|| manual_address(form));
                 let address = address.and_then(Result::ok);

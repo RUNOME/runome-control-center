@@ -3,26 +3,30 @@
 use std::{
     env, io,
     path::{Path, PathBuf},
+    process::Command,
+    sync::mpsc::channel,
 };
 
 use rlibadwaita::widgets::{
-    Answer, ButtonKind, Chooser, ChooserEvent, FilePicker, HeaderBar, Page, PickerEvent, PickerKind, Question,
-    ScrollArea, Style, StyleWatch, Thumbnails,
+    About, AboutSheet, Answer, ButtonKind, Chooser, ChooserEvent, HeaderBar, Menu, MenuItem, Page, Question,
+    RowContent, ScrollArea, ShortcutGroup, ShortcutSheet, Style, StyleWatch, Thumbnails,
 };
 use rtk::{
-    Color, Point, Rect,
+    Color, Point, Rect, apps, recent,
+    uri::path_from_uri,
     window::{App, Keysym, Modifiers, Request, Ui, Waker},
 };
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
     date_time::DateTimeRequest,
+    files::{Answer as FileAnswer, FileQuestion, FileRequest, Filter, Wanted},
     pairing::PairingEvent,
     permissions::Permission,
     tunnels::{Tunnel, TunnelRequest},
     users::{User, UsersRequest},
-    wifi::{Network, WifiRequest},
+    wifi::{SavedNetwork, SharedLogin, WifiRequest},
 };
-use runome_settings_daemon::shortcuts::Owner;
+use runome_settings_daemon::{settings::Background, shortcuts::Owner};
 
 use crate::{
     about::Computer,
@@ -33,7 +37,7 @@ use crate::{
     default_apps::{self, Candidate, DefaultApps, Role},
     devices,
     displays::{self, KeepQuestion, ScreenChoice},
-    dock,
+    dock, file_history,
     form::{Form, FormEvent},
     forms::Asked,
     hardware::Pointers,
@@ -42,32 +46,77 @@ use crate::{
     pointers::{self, TestPlace},
     power, preferences, privacy,
     proxy::{self, Proxy},
+    region::{Region, RegionChoice},
     services::Services,
+    share::ShareSheet,
     shortcuts::Recorder,
-    sidebar::Sidebar,
-    users_page,
+    sidebar::{Sidebar, SidebarEvent},
+    users_page, wifi_page,
 };
 
 const NO_PICTURE: &str = "This file is not a picture that can be shown.";
 const SIDEBAR_WIDTH: f32 = 240.0;
+const PICTURES: &[Filter] = &[(
+    "Pictures",
+    &["*.png", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.JPG", "*.JPEG"],
+)];
+const TUNNEL_FILES: &[Filter] = &[("WireGuard Settings", &["*.conf"]), ("All Files", &["*"])];
 
-/// A page that is reached through a row of another one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SubPage {
-    Proxy,
+/// The keys as the user reads them.
+const SHORTCUT_GROUPS: &[ShortcutGroup] = &[(
+    "Settings",
+    &[
+        ("Search", "Ctrl+F"),
+        ("Main Menu", "F10"),
+        ("Next Page", "Ctrl+Page Down"),
+        ("Previous Page", "Ctrl+Page Up"),
+        ("Back", "Alt+Left"),
+        ("Keyboard Shortcuts", "Ctrl+?"),
+        ("Quit", "Ctrl+Q"),
+    ],
+)];
+
+/// Says which menu is open, where there is only one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MainMenu;
+
+#[derive(Clone, Copy)]
+enum MenuAction {
+    Shortcuts,
+    About,
 }
 
-impl SubPage {
-    fn title(self) -> &'static str {
-        match self {
-            SubPage::Proxy => "Proxy",
+/// A dialog that only has to be closed.
+enum Sheet {
+    Shortcuts(ShortcutSheet),
+    About(AboutSheet),
+}
+
+/// Shows a row for every page that is reached through another one.
+pub fn show_children(page: &mut Page, parent: Panel) -> Option<Ask> {
+    let children: Vec<Panel> = Panel::ALL
+        .into_iter()
+        .filter(|panel| panel.parent() == Some(parent))
+        .collect();
+    page.group("", children.len());
+    let mut wanted = None;
+    for child in children {
+        let content = RowContent {
+            symbol: Some(child.symbol()),
+            title: child.title(),
+            subtitle: child.summary(),
+            ..RowContent::default()
+        };
+        if page.choice(content, "") {
+            wanted = Some(Ask::Open(child));
         }
     }
+    wanted
 }
 
 /// What a page needs from the user before it can go on.
 pub enum Ask {
-    Open(SubPage),
+    Open(Panel),
     /// The ways to find a proxy.
     ProxyMode,
     /// The ways to add a private network.
@@ -88,7 +137,11 @@ pub enum Ask {
     UserPicture(User),
     RemoveUser(User),
     Problem(String),
-    ForgetNetwork(Network),
+    SavedNetworks(Vec<SavedNetwork>),
+    Share(SharedLogin),
+    Region(RegionChoice),
+    ClearHistory,
+    EmptyTrash,
     ForgetDevice(BluetoothDevice),
 }
 
@@ -96,7 +149,7 @@ pub enum Ask {
 enum Dialog {
     ProxyMode(Chooser),
     AddTunnel(Chooser),
-    TunnelFile(FilePicker),
+    TunnelFile(FileQuestion),
     RemoveTunnel(Tunnel),
     Chooser(Choice, Chooser),
     ScreenChooser(ScreenChoice, Chooser),
@@ -104,17 +157,23 @@ enum Dialog {
     AppChooser(Role, Vec<Candidate>, Chooser),
     PermissionChooser(Permission, Chooser),
     ZoneChooser(Vec<String>, Chooser),
-    Wallpaper(FilePicker),
+    Wallpaper(FileQuestion),
     Form(Asked, Box<Form>),
     Shortcut(Recorder),
-    UserPicture(User, FilePicker),
+    UserPicture(User, FileQuestion),
     RemoveUser(User),
-    ForgetNetwork(Network),
+    ForgetNetwork(SavedNetwork),
+    SavedNetworks(Vec<SavedNetwork>, Chooser),
+    Share(ShareSheet),
+    Region(RegionChoice, Chooser),
+    ClearHistory,
+    EmptyTrash,
     ForgetDevice(BluetoothDevice),
     Problem(String),
 }
 
 pub struct SettingsWindow {
+    waker: Waker,
     style: StyleWatch,
     services: Services,
     thumbnails: Thumbnails,
@@ -126,11 +185,14 @@ pub struct SettingsWindow {
     apps_page: Option<AppsPage>,
     /// Read when its page is shown.
     proxy: Option<Proxy>,
+    /// Read when its page is shown.
+    region: Option<Region>,
     /// The name of the device that is paired.
     paired_name: String,
     panel: Panel,
     /// The page that covers the one of the panel.
-    sub_page: Option<SubPage>,
+    menu: Menu<MainMenu>,
+    sheet: Option<Sheet>,
     scroll: ScrollArea,
     sidebar: Sidebar,
     pointers: Pointers,
@@ -152,9 +214,38 @@ fn pictures_folder() -> Option<PathBuf> {
     Some(if pictures.is_dir() { pictures } else { home })
 }
 
-/// Returns the path of a file that holds a picture.
-fn usable_picture(file: &Path) -> Option<&str> {
-    file.to_str().filter(|_| rtk::icons::load_thumbnail(file, 1).is_some())
+/// Asks for one file in the file window of the desktop.
+fn ask_for_file(
+    waker: &Waker,
+    title: &'static str,
+    folder: Option<PathBuf>,
+    filters: &'static [Filter],
+) -> FileQuestion {
+    let request = FileRequest {
+        title,
+        wanted: Wanted::OpenFile,
+        folder,
+        parent: waker.window_name(),
+        filters,
+    };
+    let waker = waker.clone();
+    FileQuestion::ask(request, move || waker.wake())
+}
+
+/// Returns the file the user picked, if they did not change their mind.
+fn picked_file(answer: FileAnswer) -> Result<Option<PathBuf>, String> {
+    let files = answer.map_err(|problem| format!("The file window cannot be opened: {problem}"))?;
+    Ok(files.first().and_then(|address| path_from_uri(address)))
+}
+
+/// Returns the path of the picture the user picked.
+fn picked_picture(answer: FileAnswer) -> Result<Option<String>, String> {
+    let Some(file) = picked_file(answer)? else {
+        return Ok(None);
+    };
+    let is_picture = rtk::icons::load_thumbnail(&file, 1).is_some();
+    let name = file.to_str().filter(|_| is_picture).ok_or(NO_PICTURE)?;
+    Ok(Some(name.to_owned()))
 }
 
 /// Asks before a user is removed and returns whether the files go too, or nothing to keep the user.
@@ -202,6 +293,7 @@ impl SettingsWindow {
     /// Opens on a page, and asks for the login of a network if there is a name of one.
     pub fn new(waker: &Waker, panel: Panel, network: Option<String>) -> io::Result<Self> {
         Ok(Self {
+            waker: waker.clone(),
             style: StyleWatch::start(waker.clone()),
             services: Services::start(waker)?,
             thumbnails: Thumbnails::start(waker.clone())?,
@@ -210,9 +302,11 @@ impl SettingsWindow {
             default_apps: None,
             apps_page: None,
             proxy: None,
+            region: None,
             paired_name: String::new(),
             panel,
-            sub_page: None,
+            menu: Menu::default(),
+            sheet: None,
             scroll: ScrollArea::default(),
             sidebar: Sidebar::default(),
             pointers: Pointers::default(),
@@ -226,9 +320,8 @@ impl SettingsWindow {
     }
 
     fn open(&mut self, ui: &mut Ui, panel: Panel) {
-        if self.panel != panel || self.sub_page.is_some() {
+        if self.panel != panel {
             self.panel = panel;
-            self.sub_page = None;
             self.proxy = None;
             // Applications may have been installed since the page was shown.
             self.default_apps = None;
@@ -238,25 +331,23 @@ impl SettingsWindow {
         }
     }
 
-    fn open_sub_page(&mut self, ui: &mut Ui, sub_page: Option<SubPage>) {
-        self.sub_page = sub_page;
-        self.scroll = ScrollArea::default();
-        ui.refresh();
-    }
-
     fn follow_keys(&mut self, ui: &mut Ui) {
         let goes_back = ui.shortcut(Modifiers::ALT, Keysym::Left) || ui.shortcut(Modifiers::NONE, Keysym::Escape);
-        if goes_back && self.sub_page.is_some() {
-            self.open_sub_page(ui, None);
+        if let Some(parent) = self.panel.parent().filter(|_| goes_back) {
+            self.open(ui, parent);
         }
-        let panels = self.panels();
-        let position = panels.iter().position(|panel| *panel == self.panel).unwrap_or(0);
+        let mut panels = self.panels();
+        panels.retain(|panel| panel.parent().is_none());
+        let position = panels.iter().position(|panel| *panel == self.panel.top()).unwrap_or(0);
         let count = panels.len();
         if ui.shortcut(Modifiers::CTRL, Keysym::Page_Down) {
             self.open(ui, panels[(position + 1) % count]);
         }
         if ui.shortcut(Modifiers::CTRL, Keysym::Page_Up) {
             self.open(ui, panels[(position + count - 1) % count]);
+        }
+        if ui.shortcut(Modifiers::CTRL_SHIFT, Keysym::question) {
+            self.sheet = Some(Sheet::Shortcuts(ShortcutSheet::default()));
         }
         if ui.shortcut(Modifiers::CTRL, Keysym::q) || ui.shortcut(Modifiers::CTRL, Keysym::w) {
             ui.request(Request::Close);
@@ -285,8 +376,8 @@ impl SettingsWindow {
             default_apps,
             apps_page,
             proxy,
+            region,
             panel,
-            sub_page,
             scroll,
             page_height,
             pointers,
@@ -305,11 +396,11 @@ impl SettingsWindow {
         let (ask, height) = scroll.show(ui, style, area, shown_height, |ui, content| {
             let mut page = Page::new(ui, style, content);
             let ask = match panel {
-                Panel::Network if *sub_page == Some(SubPage::Proxy) => {
+                Panel::Proxy => {
                     let is_asked = proxy.get_or_insert_with(Proxy::load).show(&mut page);
                     is_asked.then_some(Ask::ProxyMode)
                 }
-                Panel::Wifi => devices::show_wifi(&mut page, services),
+                Panel::Wifi => wifi_page::show(&mut page, services),
                 Panel::Network => {
                     let proxy = proxy.get_or_insert_with(Proxy::load);
                     network_page::show(&mut page, services, proxy)
@@ -355,6 +446,9 @@ impl SettingsWindow {
                     computer.show(&mut page);
                     None
                 }
+                Panel::System => show_children(&mut page, Panel::System),
+                Panel::Region => region.get_or_insert_with(Region::load).show(&mut page, services),
+                Panel::FileHistory => file_history::show(&mut page, services),
             };
             if !services.settings.is_running() {
                 page.note("The settings service does not run, so changes are lost when the desktop closes.");
@@ -371,8 +465,8 @@ impl SettingsWindow {
 
     fn open_dialog(&mut self, ui: &mut Ui, ask: Ask) {
         self.dialog = Some(match ask {
-            Ask::Open(sub_page) => {
-                self.open_sub_page(ui, Some(sub_page));
+            Ask::Open(panel) => {
+                self.open(ui, panel);
                 return;
             }
             Ask::ProxyMode => {
@@ -412,7 +506,7 @@ impl SettingsWindow {
                 let position = zones.iter().position(|zone| *zone == used);
                 Dialog::ZoneChooser(zones, Chooser::new("Time Zone", names, position))
             }
-            Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
+            Ask::Wallpaper => Dialog::Wallpaper(self.ask_for_picture("Select a Picture")),
             Ask::Form(asked) => {
                 let form = asked.form(&self.paired_name);
                 Dialog::Form(asked, Box::new(form))
@@ -422,16 +516,39 @@ impl SettingsWindow {
                 self.paired_name = name;
                 return;
             }
-            Ask::UserPicture(user) => {
-                let picker = FilePicker::new(PickerKind::Open, pictures_folder(), "");
-                Dialog::UserPicture(user, picker)
-            }
+            Ask::UserPicture(user) => Dialog::UserPicture(user, self.ask_for_picture("Select a Picture")),
             Ask::RemoveUser(user) => Dialog::RemoveUser(user),
             Ask::Problem(text) => Dialog::Problem(text),
-            Ask::ForgetNetwork(network) => Dialog::ForgetNetwork(network),
+            Ask::SavedNetworks(saved) => {
+                let chooser = Chooser::new("Saved Networks", wifi_page::saved_names(&saved), None);
+                Dialog::SavedNetworks(saved, chooser)
+            }
+            Ask::Region(choice) => {
+                let settings = self.services.settings.settings();
+                let used = match choice {
+                    RegionChoice::Language => &settings.language,
+                    RegionChoice::Formats => &settings.formats,
+                };
+                let (names, position) = self.region.get_or_insert_with(Region::load).items(choice, used);
+                Dialog::Region(choice, Chooser::new(choice.title(), names, position))
+            }
+            Ask::Share(login) => Dialog::Share(ShareSheet::new(login)),
+            Ask::ClearHistory => Dialog::ClearHistory,
+            Ask::EmptyTrash => Dialog::EmptyTrash,
             Ask::ForgetDevice(device) => Dialog::ForgetDevice(device),
         });
         ui.refresh();
+    }
+
+    fn ask_for_picture(&self, title: &'static str) -> FileQuestion {
+        ask_for_file(&self.waker, title, pictures_folder(), PICTURES)
+    }
+
+    /// Shows what went wrong in place of the open question, which is not done yet.
+    fn explain(&mut self, ui: &mut Ui, problem: String) -> bool {
+        self.dialog = Some(Dialog::Problem(problem));
+        ui.refresh();
+        false
     }
 
     /// Draws the open question and returns whether it is done.
@@ -452,19 +569,23 @@ impl SettingsWindow {
                     false
                 }
                 Some(ChooserEvent::Chosen(_)) => {
-                    self.dialog = Some(Dialog::TunnelFile(FilePicker::new(PickerKind::Open, None, "")));
+                    let question = ask_for_file(&self.waker, "Select File to Import", None, TUNNEL_FILES);
+                    self.dialog = Some(Dialog::TunnelFile(question));
                     ui.refresh();
                     false
                 }
                 event => event.is_some(),
             },
-            Some(Dialog::TunnelFile(picker)) => {
-                let event = picker.show(ui, style);
-                if let Some(PickerEvent::Chosen(file)) = &event {
-                    services.tunnels.request(TunnelRequest::Import(file.clone()));
+            Some(Dialog::TunnelFile(question)) => match question.take_answer().map(picked_file) {
+                Some(Ok(file)) => {
+                    if let Some(file) = file {
+                        services.tunnels.request(TunnelRequest::Import(file));
+                    }
+                    true
                 }
-                event.is_some()
-            }
+                Some(Err(problem)) => self.explain(ui, problem),
+                None => false,
+            },
             Some(Dialog::RemoveTunnel(tunnel)) => {
                 let title = format!("Remove “{}”?", tunnel.name);
                 let body = "Its keys and passwords are deleted.";
@@ -534,19 +655,16 @@ impl SettingsWindow {
                 }
                 event => event.is_some(),
             },
-            Some(Dialog::Wallpaper(picker)) => match picker.show(ui, style) {
-                Some(PickerEvent::Chosen(file)) => {
-                    let Some(name) = usable_picture(&file) else {
-                        self.dialog = Some(Dialog::Problem(NO_PICTURE.to_owned()));
-                        ui.refresh();
-                        return false;
-                    };
-                    services
-                        .settings
-                        .change(|settings| settings.wallpaper = name.to_owned());
+            Some(Dialog::Wallpaper(question)) => match question.take_answer().map(picked_picture) {
+                Some(Ok(picture)) => {
+                    if let Some(picture) = picture {
+                        let picture = Background::Picture(Path::new(&picture));
+                        services.settings.change(|settings| settings.set_background(picture));
+                    }
                     true
                 }
-                event => event.is_some(),
+                Some(Err(problem)) => self.explain(ui, problem),
+                None => false,
             },
             Some(Dialog::Form(asked, form)) => {
                 asked.arrange(form);
@@ -555,9 +673,23 @@ impl SettingsWindow {
                 match event {
                     Some(FormEvent::Confirmed) => asked.confirm(form, services),
                     Some(FormEvent::Cancelled) => asked.cancel(),
+                    Some(FormEvent::Shared) => {
+                        if let Asked::NetworkDetails(saved, ..) = asked {
+                            let (told, answer) = channel();
+                            services.wifi.request(WifiRequest::Share(saved.clone(), told));
+                            self.dialog = Some(Dialog::Share(ShareSheet::waiting(answer)));
+                            ui.refresh();
+                            return false;
+                        }
+                    }
                     Some(FormEvent::Removed) => {
-                        if let Asked::Tunnel(tunnel) = asked {
-                            self.dialog = Some(Dialog::RemoveTunnel(tunnel.clone()));
+                        let question = match asked {
+                            Asked::Tunnel(tunnel) => Some(Dialog::RemoveTunnel(tunnel.clone())),
+                            Asked::NetworkDetails(saved, ..) => Some(Dialog::ForgetNetwork(saved.clone())),
+                            _ => None,
+                        };
+                        if question.is_some() {
+                            self.dialog = question;
                             ui.refresh();
                             return false;
                         }
@@ -567,20 +699,16 @@ impl SettingsWindow {
                 event.is_some()
             }
             Some(Dialog::Shortcut(recorder)) => recorder.show(ui, style, services),
-            Some(Dialog::UserPicture(user, picker)) => {
-                let event = picker.show(ui, style);
-                if let Some(PickerEvent::Chosen(file)) = &event {
-                    let Some(name) = usable_picture(file) else {
-                        self.dialog = Some(Dialog::Problem(NO_PICTURE.to_owned()));
-                        ui.refresh();
-                        return false;
-                    };
-                    services
-                        .users
-                        .request(UsersRequest::SetPicture(user.clone(), name.to_owned()));
+            Some(Dialog::UserPicture(user, question)) => match question.take_answer().map(picked_picture) {
+                Some(Ok(picture)) => {
+                    if let Some(picture) = picture {
+                        services.users.request(UsersRequest::SetPicture(user.clone(), picture));
+                    }
+                    true
                 }
-                event.is_some()
-            }
+                Some(Err(problem)) => self.explain(ui, problem),
+                None => false,
+            },
             Some(Dialog::RemoveUser(user)) => {
                 let answer = ask_to_remove(ui, style, user);
                 if let Some(Some(removes_files)) = answer {
@@ -594,9 +722,52 @@ impl SettingsWindow {
                 let body = "The password is deleted, and the computer does not connect by itself any more.";
                 let decision = ask_to_forget(ui, style, &network.name, body);
                 if decision == Some(true) {
-                    services.wifi.request(WifiRequest::Forget(network.clone()));
+                    services.wifi.request(WifiRequest::ForgetSaved(network.clone()));
                 }
                 decision.is_some()
+            }
+            Some(Dialog::SavedNetworks(saved, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    let asked = Asked::NetworkDetails(saved[position].clone(), None, None);
+                    let form = asked.form("");
+                    self.dialog = Some(Dialog::Form(asked, Box::new(form)));
+                    ui.refresh();
+                    false
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::Region(choice, chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(position)) => {
+                    let code = self
+                        .region
+                        .as_ref()
+                        .map(|region| region.code(position))
+                        .unwrap_or_default();
+                    services.settings.change(|settings| match choice {
+                        RegionChoice::Language => settings.language = code,
+                        RegionChoice::Formats => settings.formats = code,
+                    });
+                    true
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::Share(sheet)) => sheet.show(ui, style),
+            Some(Dialog::ClearHistory) => {
+                let body = "The files stay, but the list of recent files is empty afterwards.";
+                let decision = ask_to_delete(ui, style, "Clear File History?", body, "Clear");
+                match (decision == Some(true)).then(recent::clear) {
+                    Some(Err(error)) => self.explain(ui, format!("The list cannot be cleared: {error}")),
+                    _ => decision.is_some(),
+                }
+            }
+            Some(Dialog::EmptyTrash) => {
+                let body = "All files in the trash are deleted for good.";
+                let decision = ask_to_delete(ui, style, "Empty Trash?", body, "Empty");
+                let empty = || apps::start(Command::new("rnautilus").arg("--empty-trash"));
+                match (decision == Some(true)).then(empty) {
+                    Some(Err(error)) => self.explain(ui, format!("The trash cannot be emptied: {error}")),
+                    _ => decision.is_some(),
+                }
             }
             Some(Dialog::ForgetDevice(device)) => {
                 let body = "The device has to be paired again before it can be used.";
@@ -642,7 +813,7 @@ impl SettingsWindow {
         let Some(ask) = networks
             .iter()
             .find(|network| network.name == *name)
-            .map(devices::login_question)
+            .map(wifi_page::login_question)
         else {
             return;
         };
@@ -652,22 +823,63 @@ impl SettingsWindow {
         }
     }
 
+    fn show_menu(&mut self, ui: &mut Ui, style: &Style) {
+        if !self.menu.is_open() {
+            return;
+        }
+        let items = [
+            MenuItem::new("Keyboard Shortcuts", "Ctrl+?", MenuAction::Shortcuts),
+            MenuItem::new("About Settings", "", MenuAction::About),
+        ];
+        if let Some(action) = self.menu.show(ui, style, &items) {
+            self.sheet = Some(match action {
+                MenuAction::Shortcuts => Sheet::Shortcuts(ShortcutSheet::default()),
+                MenuAction::About => Sheet::About(AboutSheet::default()),
+            });
+            ui.refresh();
+        }
+    }
+
+    fn show_sheet(&mut self, ui: &mut Ui, style: &Style) {
+        let is_closed = match &mut self.sheet {
+            None => return,
+            Some(Sheet::Shortcuts(sheet)) => sheet.show(ui, style, SHORTCUT_GROUPS),
+            Some(Sheet::About(sheet)) => {
+                let about = About {
+                    name: "Settings",
+                    icon: "org.runome.Settings",
+                    version: env!("CARGO_PKG_VERSION"),
+                    summary: "Changes how the desktop looks and works.",
+                };
+                sheet.show(ui, style, about)
+            }
+        };
+        if is_closed {
+            self.sheet = None;
+            ui.refresh();
+        }
+    }
+
     fn content(&mut self, ui: &mut Ui, style: &Style) -> Option<Ask> {
         let (sidebar, rest) = ui.area.split_left(SIDEBAR_WIDTH);
         let panels = self.panels();
-        if let Some(panel) = self.sidebar.show(ui, style, sidebar, &panels, self.panel) {
-            self.open(ui, panel);
+        match self.sidebar.show(ui, style, sidebar, &panels, self.panel.top()) {
+            Some(SidebarEvent::Open(panel)) => self.open(ui, panel),
+            Some(SidebarEvent::OpenMenu(button)) => {
+                self.menu.toggle_below(MainMenu, button);
+                ui.refresh();
+            }
+            None => {}
         }
         let (mut header, page) = HeaderBar::new(ui, style, rest, true);
-        if self.sub_page.is_some()
+        if let Some(parent) = self.panel.parent()
             && header
                 .start_button(ui, style, "back", "go-previous-symbolic")
                 .is_clicked
         {
-            self.open_sub_page(ui, None);
+            self.open(ui, parent);
         }
-        let title = self.sub_page.map_or_else(|| self.panel.title(), SubPage::title);
-        header.finish(ui, style, title, None);
+        header.finish(ui, style, self.panel.title(), None);
         let ask = self.page(ui, style, page);
         self.follow_keys(ui);
         ask
@@ -696,8 +908,10 @@ impl App for SettingsWindow {
         self.follow_pairing(ui);
         self.follow_wanted_network(ui);
         let style = self.style.style();
-        let is_covered = self.dialog.is_some();
+        let is_covered = self.dialog.is_some() || self.menu.is_open() || self.sheet.is_some();
         let ask = ui.covered(is_covered, |ui| self.content(ui, &style));
+        self.show_menu(ui, &style);
+        self.show_sheet(ui, &style);
         if self.show_dialog(ui, &style) {
             self.dialog = None;
             ui.refresh();
