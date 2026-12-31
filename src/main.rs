@@ -36,6 +36,7 @@ mod wifi_page;
 
 use std::{env, process::ExitCode};
 
+use rlibadwaita::single_window::{Wish, hand_over};
 use rtk::{
     Size,
     window::{WindowOptions, run},
@@ -44,6 +45,11 @@ use tracing::error;
 use tracing_subscriber::EnvFilter;
 
 use crate::{app::SettingsWindow, panel::Panel};
+
+/// What the window is called on the bus.
+const BUS_NAME: &str = "org.runome.ControlCenter";
+/// Asks the open window for a page, with the name of the page and of a network.
+const SHOW_PAGE: &str = "show-page";
 
 fn main() -> ExitCode {
     let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
@@ -67,6 +73,15 @@ fn main() -> ExitCode {
         },
     };
     let network = env::args().nth(2).filter(|_| panel == Panel::Wifi);
+    let details: Vec<String> = env::args().skip(1).collect();
+    let wish = if details.is_empty() {
+        Wish::Show
+    } else {
+        Wish::Do(SHOW_PAGE.to_owned(), details)
+    };
+    if hand_over(BUS_NAME, &wish) {
+        return ExitCode::SUCCESS;
+    }
     let options = WindowOptions {
         app_id: "org.runome.Settings",
         size: Size::new(980.0, 680.0),

@@ -7,9 +7,12 @@ use std::{
     sync::mpsc::channel,
 };
 
-use rlibadwaita::widgets::{
-    About, AboutSheet, Answer, ButtonKind, Chooser, ChooserEvent, HeaderBar, Menu, MenuItem, Page, Question,
-    RowContent, ScrollArea, ShortcutGroup, ShortcutSheet, Style, StyleWatch, Thumbnails,
+use rlibadwaita::{
+    single_window::{SingleWindow, Wish},
+    widgets::{
+        About, AboutSheet, Answer, ButtonKind, Chooser, ChooserEvent, HeaderBar, Menu, MenuItem, Page, Question,
+        RowContent, ScrollArea, ShortcutGroup, ShortcutSheet, Style, StyleWatch, Thumbnails,
+    },
 };
 use rtk::{
     Color, Point, Rect, apps, recent,
@@ -29,6 +32,7 @@ use runome_settings_daemon::client::{
 use runome_settings_daemon::{settings::Background, shortcuts::Owner};
 
 use crate::{
+    BUS_NAME, SHOW_PAGE,
     about::Computer,
     appearance::{self, Backgrounds},
     apps_page::AppsPage,
@@ -174,6 +178,8 @@ enum Dialog {
 
 pub struct SettingsWindow {
     waker: Waker,
+    /// Takes the pages that later starts ask for.
+    receiver: SingleWindow,
     style: StyleWatch,
     services: Services,
     thumbnails: Thumbnails,
@@ -294,6 +300,7 @@ impl SettingsWindow {
     pub fn new(waker: &Waker, panel: Panel, network: Option<String>) -> io::Result<Self> {
         Ok(Self {
             waker: waker.clone(),
+            receiver: SingleWindow::start(BUS_NAME, waker.clone()),
             style: StyleWatch::start(waker.clone()),
             services: Services::start(waker)?,
             thumbnails: Thumbnails::start(waker.clone())?,
@@ -328,6 +335,21 @@ impl SettingsWindow {
             self.apps_page = None;
             self.scroll = ScrollArea::default();
             ui.refresh();
+        }
+    }
+
+    /// Shows the page that another start asked for, unless a question is open.
+    fn follow_wishes(&mut self, ui: &mut Ui) {
+        for wish in self.receiver.follow(ui) {
+            let Wish::Do(action, details) = wish else {
+                continue;
+            };
+            let panel = details.first().and_then(|name| Panel::from_name(name));
+            let may_go = action == SHOW_PAGE && self.dialog.is_none() && self.sheet.is_none();
+            if let Some(panel) = panel.filter(|_| may_go) {
+                self.open(ui, panel);
+                self.wanted_network = details.into_iter().nth(1).filter(|_| panel == Panel::Wifi);
+            }
         }
     }
 
@@ -911,6 +933,7 @@ impl App for SettingsWindow {
             self.dialog = Some(Dialog::Problem(problem));
         }
         self.follow_pairing(ui);
+        self.follow_wishes(ui);
         self.follow_wanted_network(ui);
         let style = self.style.style();
         let is_covered = self.dialog.is_some() || self.menu.is_open() || self.sheet.is_some();
