@@ -48,7 +48,10 @@ use crate::{
     keyboard, network_page,
     panel::Panel,
     pointers::{self, TestPlace},
-    power, preferences, privacy,
+    power, preferences,
+    printers::{Printer, PrinterRequest, Printers},
+    printers_page::{self, AddPrinterSheet},
+    privacy,
     proxy::{self, Proxy},
     region::{Region, RegionChoice},
     services::Services,
@@ -140,6 +143,8 @@ pub enum Ask {
     Pairing(String),
     UserPicture(User),
     RemoveUser(User),
+    AddPrinter,
+    RemovePrinter(Printer),
     Problem(String),
     SavedNetworks(Vec<SavedNetwork>),
     Share(SharedLogin),
@@ -166,6 +171,8 @@ enum Dialog {
     Shortcut(Recorder),
     UserPicture(User, FileQuestion),
     RemoveUser(User),
+    AddPrinter(AddPrinterSheet),
+    RemovePrinter(Printer),
     ForgetNetwork(SavedNetwork),
     SavedNetworks(Vec<SavedNetwork>, Chooser),
     Share(ShareSheet),
@@ -191,6 +198,8 @@ pub struct SettingsWindow {
     apps_page: Option<AppsPage>,
     /// Read when its page is shown.
     proxy: Option<Proxy>,
+    /// Followed while its page is shown.
+    printers: Option<Printers>,
     /// Read when its page is shown.
     region: Option<Region>,
     /// The name of the device that is paired.
@@ -309,6 +318,7 @@ impl SettingsWindow {
             default_apps: None,
             apps_page: None,
             proxy: None,
+            printers: None,
             region: None,
             paired_name: String::new(),
             panel,
@@ -330,6 +340,7 @@ impl SettingsWindow {
         if self.panel != panel {
             self.panel = panel;
             self.proxy = None;
+            self.printers = None;
             // Applications may have been installed since the page was shown.
             self.default_apps = None;
             self.apps_page = None;
@@ -403,8 +414,10 @@ impl SettingsWindow {
             default_apps,
             apps_page,
             proxy,
+            printers,
             region,
             panel,
+            waker,
             scroll,
             page_height,
             pointers,
@@ -433,6 +446,10 @@ impl SettingsWindow {
                     network_page::show(&mut page, services, proxy)
                 }
                 Panel::Users => users_page::show(&mut page, services),
+                Panel::Printers => {
+                    let printers = printers.get_or_insert_with(|| Printers::start(waker.clone()));
+                    printers_page::show(&mut page, printers)
+                }
                 Panel::Apps => apps_page.get_or_insert_with(AppsPage::load).show(&mut page, services),
                 Panel::Bluetooth => devices::show_bluetooth(&mut page, services),
                 Panel::Appearance => {
@@ -545,6 +562,13 @@ impl SettingsWindow {
             }
             Ask::UserPicture(user) => Dialog::UserPicture(user, self.ask_for_picture("Select a Picture")),
             Ask::RemoveUser(user) => Dialog::RemoveUser(user),
+            Ask::AddPrinter => {
+                if let Some(printers) = &mut self.printers {
+                    printers.search();
+                }
+                Dialog::AddPrinter(AddPrinterSheet::default())
+            }
+            Ask::RemovePrinter(printer) => Dialog::RemovePrinter(printer),
             Ask::Problem(text) => Dialog::Problem(text),
             Ask::SavedNetworks(saved) => {
                 let chooser = Chooser::new("Saved Networks", wifi_page::saved_names(&saved), None);
@@ -745,6 +769,19 @@ impl SettingsWindow {
                 }
                 answer.is_some()
             }
+            Some(Dialog::AddPrinter(sheet)) => match &mut self.printers {
+                Some(printers) => sheet.show(ui, style, printers),
+                None => true,
+            },
+            Some(Dialog::RemovePrinter(printer)) => {
+                let title = format!("Remove “{}”?", printer.title);
+                let body = "Documents that wait for this printer are deleted.";
+                let decision = ask_to_delete(ui, style, &title, body, "Remove");
+                if let (Some(true), Some(printers)) = (decision, &mut self.printers) {
+                    printers.request(PrinterRequest::Remove(printer.name.clone()));
+                }
+                decision.is_some()
+            }
             Some(Dialog::ForgetNetwork(network)) => {
                 let body = "The password is deleted, and the computer does not connect by itself any more.";
                 let decision = ask_to_forget(ui, style, &network.name, body);
@@ -930,6 +967,9 @@ impl App for SettingsWindow {
     fn show(&mut self, ui: &mut Ui) {
         self.thumbnails.update();
         if let Some(problem) = self.services.refresh() {
+            self.dialog = Some(Dialog::Problem(problem));
+        }
+        if let Some(problem) = self.printers.as_mut().and_then(Printers::refresh) {
             self.dialog = Some(Dialog::Problem(problem));
         }
         self.follow_pairing(ui);

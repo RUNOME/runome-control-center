@@ -78,6 +78,8 @@ const ENTRIES: &[(Panel, &str, &str)] = &[
     (Panel::System, "Computer", "language users clock about"),
     (Panel::Region, "Language", "translation locale"),
     (Panel::Region, "Formats", "dates numbers currency units locale"),
+    (Panel::Printers, "Add a Printer", "print paper scanner cups network usb"),
+    (Panel::Printers, "Print Queue", "document job cancel stopped paper"),
     (Panel::Users, "Your Password", "account change"),
     (Panel::Users, "Add a User", "account family"),
     (Panel::Users, "Your Picture", "account avatar"),

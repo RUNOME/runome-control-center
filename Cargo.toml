@@ -10,7 +10,7 @@ publish = false
 qrcodegen = "1.8"
 rlibadwaita = { path = "../rlibadwaita", features = ["widgets"] }
 runome-settings-daemon = { path = "../runome-settings-daemon", features = ["client"] }
-rtk = { path = "../rtk", features = ["window"] }
+rtk = { path = "../rtk", features = ["print", "window"] }
 rustix = { version = "1", features = ["fs", "system"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }

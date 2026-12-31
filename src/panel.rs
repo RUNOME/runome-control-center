@@ -17,6 +17,7 @@ pub enum Panel {
     Notifications,
     Mouse,
     Keyboard,
+    Printers,
     Accessibility,
     Privacy,
     FileHistory,
@@ -28,7 +29,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 23] = [
+    pub const ALL: [Panel; 24] = [
         Panel::Wifi,
         Panel::Network,
         Panel::Proxy,
@@ -44,6 +45,7 @@ impl Panel {
         Panel::Notifications,
         Panel::Mouse,
         Panel::Keyboard,
+        Panel::Printers,
         Panel::Accessibility,
         Panel::Privacy,
         Panel::FileHistory,
@@ -109,6 +111,7 @@ impl Panel {
             Panel::Notifications => "notifications",
             Panel::Mouse => "mouse",
             Panel::Keyboard => "keyboard",
+            Panel::Printers => "printers",
             Panel::Accessibility => "accessibility",
             Panel::Privacy => "privacy",
             Panel::FileHistory => "file-history",
@@ -141,6 +144,7 @@ impl Panel {
             Panel::Notifications => "Notifications",
             Panel::Mouse => "Mouse & Touchpad",
             Panel::Keyboard => "Keyboard",
+            Panel::Printers => "Printers",
             Panel::Accessibility => "Accessibility",
             Panel::Privacy => "Privacy & Security",
             Panel::FileHistory => "File History & Trash",
@@ -169,6 +173,7 @@ impl Panel {
             Panel::Notifications => "preferences-system-notifications-symbolic",
             Panel::Mouse => "input-mouse-symbolic",
             Panel::Keyboard => "input-keyboard-symbolic",
+            Panel::Printers => "printer-symbolic",
             Panel::Accessibility => "preferences-desktop-accessibility-symbolic",
             Panel::Privacy => "preferences-system-privacy-symbolic",
             Panel::FileHistory => "user-trash-symbolic",

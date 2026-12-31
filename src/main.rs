@@ -21,6 +21,8 @@ mod panel;
 mod pointers;
 mod power;
 mod preferences;
+mod printers;
+mod printers_page;
 mod privacy;
 mod proxy;
 mod region;
