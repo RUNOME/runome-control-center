@@ -61,8 +61,14 @@ const SHOW_PAGE: &str = "show-page";
 
 /// Answers the search of the overview.
 const SEARCH_OPTION: &str = "--search-provider";
+const HELP_OPTION: &str = "--help";
 const SEARCH_BUS_NAME: &str = "org.runome.ControlCenter.SearchProvider";
 const SEARCH_PATH: &str = "/org/runome/ControlCenter/SearchProvider";
+
+fn page_names() -> String {
+    let names: Vec<_> = Panel::ALL.iter().map(|panel| panel.name()).collect();
+    names.join(", ")
+}
 
 fn main() -> ExitCode {
     let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
@@ -72,16 +78,15 @@ fn main() -> ExitCode {
         .init();
     let panel = match env::args().nth(1) {
         Some(option) if option == SEARCH_OPTION => return answer_searches(),
+        Some(option) if option == HELP_OPTION => {
+            println!("Usage: runome-control-center [PAGE]\n\nPages: {}", page_names());
+            return ExitCode::SUCCESS;
+        }
         None => Panel::Appearance,
         Some(name) => match Panel::from_name(&name) {
             Some(panel) => panel,
             None => {
-                let names: Vec<_> = Panel::ALL.iter().map(|panel| panel.name()).collect();
-                error!(
-                    name,
-                    "There is no such page of settings, use one of: {}",
-                    names.join(", ")
-                );
+                error!(name, "There is no such page of settings, use one of: {}", page_names());
                 return ExitCode::FAILURE;
             }
         },

@@ -3,7 +3,7 @@
 use std::{env, path::Path};
 
 use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
-use rtk::icons::data_folders;
+use rtk::folders::data_folders;
 use runome_settings_daemon::client::search::{SearchProvider, chosen_providers, decisions, installed_providers};
 
 use crate::{app::Ask, choice::Installed, services::Services};

@@ -9,7 +9,7 @@ use jiff::{ToSpan, ZonedDateTime, civil::Date};
 use rlibadwaita::widgets::{Page, RowContent, Style};
 use rtk::{
     Align, Color, Point, Rect, Size, TextStyle, Weight,
-    icons::data_folders,
+    folders::data_folders,
     reader::PartKind,
     window::{Id, Ui},
 };
