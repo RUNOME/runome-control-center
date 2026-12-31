@@ -5,9 +5,11 @@ use std::{net::Ipv4Addr, path::PathBuf};
 use rtk::apps::{is_in_path, split_command};
 use runome_settings_daemon::client::{
     pairing::{PairingQuestion, PairingStep},
+    tunnels::{Tunnel, TunnelRequest},
     users::{NewUser, User, UsersRequest},
     wifi::{Account, AccountMethod, Login, Network, NetworkTrust, Protection, WifiRequest},
     wired::{ManualAddress, WiredDevice, WiredRequest},
+    wireguard::{Address, Peer, WireGuard, parts},
 };
 
 use runome_settings_daemon::shortcuts::OwnShortcut;
@@ -43,6 +45,14 @@ const NAME_SERVERS: &str = "DNS";
 const CODE: &str = "Code";
 const SHORTCUT_NAME: &str = "Name";
 const COMMAND: &str = "Command";
+const PRIVATE_KEY: &str = "Private Key of This Computer";
+const TUNNEL_ADDRESS: &str = "Address in the VPN";
+const SERVER: &str = "Server";
+const SERVER_KEY: &str = "Public Key of the Server";
+const SHARED_KEY: &str = "Shared Key, if There Is One";
+const NETWORKS: &str = "Networks Behind It";
+const AUTOMATIC: &str = "Connect Automatically";
+const EVERYTHING: &str = "0.0.0.0/0, ::/0";
 
 const BY_DOMAIN: usize = 0;
 const BY_CERTIFICATE: usize = 1;
@@ -54,6 +64,9 @@ pub enum Asked {
     NetworkPassword(Network),
     NetworkAccount(Network),
     Address(WiredDevice),
+    NewTunnel,
+    /// The name of a tunnel and when it starts.
+    Tunnel(Tunnel),
     NewUser,
     Rename(User),
     /// The password of somebody else.
@@ -159,6 +172,31 @@ fn account_problem(form: &Form) -> Option<&'static str> {
     }
 }
 
+/// Puts together a tunnel from what the user typed.
+fn tunnel(form: &Form) -> Result<WireGuard, &'static str> {
+    let name = form.typed(SHORTCUT_NAME).trim();
+    if name.is_empty() {
+        return Err("The VPN needs a name.");
+    }
+    let addresses: Option<Vec<Address>> = parts(form.typed(TUNNEL_ADDRESS)).map(Address::parse).collect();
+    let peer = Peer {
+        public_key: form.typed(SERVER_KEY).trim().to_owned(),
+        shared_key: form.typed(SHARED_KEY).trim().to_owned(),
+        endpoint: form.typed(SERVER).trim().to_owned(),
+        allowed: parts(form.typed(NETWORKS)).map(str::to_owned).collect(),
+        ..Peer::default()
+    };
+    let mut tunnel = WireGuard {
+        name: name.to_owned(),
+        private_key: form.typed(PRIVATE_KEY).trim().to_owned(),
+        addresses: addresses.ok_or("The address in the VPN looks like 10.7.0.2/24.")?,
+        peers: vec![peer],
+        ..WireGuard::default()
+    };
+    tunnel.read_name_servers(form.typed(NAME_SERVERS));
+    tunnel.problem().map_or(Ok(tunnel), Err)
+}
+
 fn pairing_form(step: &PairingStep, device: &str) -> Form {
     let title = "Pair Device";
     match step {
@@ -224,6 +262,19 @@ impl Asked {
                 .text(GATEWAY, &device.gateway, "192.168.1.1")
                 .text(NAME_SERVERS, &device.name_servers.join(" "), "192.168.1.1")
             }
+            Asked::NewTunnel => Form::new("Add WireGuard VPN", "", "Add")
+                .text(SHORTCUT_NAME, "", "")
+                .secret(PRIVATE_KEY)
+                .text(TUNNEL_ADDRESS, "", "10.7.0.2/24")
+                .text(NAME_SERVERS, "", "")
+                .text(SERVER, "", "vpn.example.com:51820")
+                .text(SERVER_KEY, "", "")
+                .secret(SHARED_KEY)
+                .text(NETWORKS, EVERYTHING, ""),
+            Asked::Tunnel(tunnel) => Form::new(&tunnel.name, "", "Apply")
+                .text(SHORTCUT_NAME, &tunnel.name, "")
+                .switch(AUTOMATIC, tunnel.is_automatic)
+                .with_removal("Remove VPN"),
             Asked::NewUser => Form::new("Add User", "The new user can sign in right away.", "Add")
                 .text(NAME, "", "")
                 .text(LOGIN, "", "ada")
@@ -281,6 +332,8 @@ impl Asked {
             Asked::NetworkAccount(_) => account_problem(form),
             Asked::Address(_) if form.chosen(ADDRESS_FROM) == MANUAL => manual_address(form).err(),
             Asked::Address(_) => None,
+            Asked::NewTunnel => tunnel(form).err(),
+            Asked::Tunnel(_) => (form.typed(SHORTCUT_NAME).trim().is_empty()).then_some("The VPN needs a name."),
             Asked::NewUser if !is_login(form.typed(LOGIN)) => {
                 Some("A user name has small letters and digits, and starts with a letter.")
             }
@@ -330,6 +383,19 @@ impl Asked {
                 services
                     .wired
                     .request(WiredRequest::SetAddress(device.clone(), address));
+            }
+            Asked::NewTunnel => {
+                if let Ok(tunnel) = tunnel(form) {
+                    services.tunnels.request(TunnelRequest::Add(Box::new(tunnel)));
+                }
+            }
+            Asked::Tunnel(tunnel) => {
+                let name = form.typed(SHORTCUT_NAME).trim().to_owned();
+                let is_automatic = form.is_on(AUTOMATIC);
+                if name != tunnel.name || is_automatic != tunnel.is_automatic {
+                    let request = TunnelRequest::Change(tunnel.clone(), name, is_automatic);
+                    services.tunnels.request(request);
+                }
             }
             Asked::NewUser => services.users.request(UsersRequest::Create(NewUser {
                 login: form.typed(LOGIN).to_owned(),

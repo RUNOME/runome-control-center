@@ -15,6 +15,7 @@ use runome_settings_daemon::client::{
     permissions::Permissions,
     power_mode::PowerModes,
     sound::Sound,
+    tunnels::Tunnels,
     users::Users,
     wifi::Wifi,
     wired::Wired,
@@ -32,6 +33,7 @@ pub struct Services {
     pub date_time: ServiceLink<DateTime>,
     pub sound: Sound,
     pub wired: ServiceLink<Wired>,
+    pub tunnels: ServiceLink<Tunnels>,
     pub users: ServiceLink<Users>,
     pub own_password: OwnPassword,
     /// Goes along with each new Bluetooth device.
@@ -56,6 +58,7 @@ impl Services {
             date_time: ServiceLink::start(wake())?,
             sound: Sound::start(wake())?,
             wired: ServiceLink::start(wake())?,
+            tunnels: ServiceLink::start(wake())?,
             users: ServiceLink::start(wake())?,
             own_password: OwnPassword::new(waker.clone()),
             desk: PairingDesk::new(events, wake()),
@@ -74,6 +77,7 @@ impl Services {
         self.date_time.refresh();
         self.sound.refresh();
         self.wired.refresh();
+        self.tunnels.refresh();
         self.users.refresh();
         let problem = self.wifi.take_problem();
         problem
@@ -82,6 +86,7 @@ impl Services {
             .or_else(|| self.permissions.take_problem())
             .or_else(|| self.date_time.take_problem())
             .or_else(|| self.wired.take_problem())
+            .or_else(|| self.tunnels.take_problem())
             .or_else(|| self.users.take_problem())
             .or_else(|| self.own_password.take_problem())
     }

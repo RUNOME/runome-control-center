@@ -101,7 +101,7 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
     let settings = services.settings.settings();
     let mut ask = None;
     page.group("When Nobody Uses the Computer", if battery.is_some() { 3 } else { 2 });
-    if page.choice(row("Lock the Screen"), &minutes_text(settings.lock_after_minutes)) {
+    if page.drop_down(row("Lock the Screen"), &minutes_text(settings.lock_after_minutes)) {
         ask = Some(Ask::Choose(Choice::LockAfter));
     }
     let title = if battery.is_some() {
@@ -109,12 +109,12 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
     } else {
         "Go to Sleep"
     };
-    if page.choice(row(title), &minutes_text(settings.suspend_after_minutes)) {
+    if page.drop_down(row(title), &minutes_text(settings.suspend_after_minutes)) {
         ask = Some(Ask::Choose(Choice::SuspendAfter));
     }
     if battery.is_some() {
         let time = minutes_text(settings.suspend_on_battery_minutes);
-        if page.choice(row("Go to Sleep on Battery"), &time) {
+        if page.drop_down(row("Go to Sleep on Battery"), &time) {
             ask = Some(Ask::Choose(Choice::SuspendOnBattery));
         }
     }

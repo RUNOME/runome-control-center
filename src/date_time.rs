@@ -138,8 +138,8 @@ pub fn show_night_light(page: &mut Page, services: &mut Services) -> Option<Ask>
             .change(|settings| settings.night_light_kelvin = kelvin);
     }
     let is_24h = settings.is_clock_24h;
-    let starts = page.choice(row("From", ""), &hour_text(settings.night_light_start_hour, is_24h));
-    let ends = page.choice(row("To", ""), &hour_text(settings.night_light_end_hour, is_24h));
+    let starts = page.drop_down(row("From", ""), &hour_text(settings.night_light_start_hour, is_24h));
+    let ends = page.drop_down(row("To", ""), &hour_text(settings.night_light_end_hour, is_24h));
     match (starts, ends) {
         (true, _) => Some(Ask::Choose(Choice::NightLightStart)),
         (_, true) => Some(Ask::Choose(Choice::NightLightEnd)),

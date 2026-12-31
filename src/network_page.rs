@@ -1,9 +1,17 @@
-//! The page for wired networks and tunnels.
+//! The page for wired networks, tunnels and the proxy.
 
 use rlibadwaita::widgets::{Page, RowContent};
-use runome_settings_daemon::client::wired::{WiredDevice, WiredRequest};
+use runome_settings_daemon::client::{
+    tunnels::TunnelRequest,
+    wired::{WiredDevice, WiredRequest},
+};
 
-use crate::{app::Ask, forms::Asked, services::Services};
+use crate::{
+    app::{Ask, SubPage},
+    forms::Asked,
+    proxy::Proxy,
+    services::Services,
+};
 
 const MBPS_PER_GBPS: u32 = 1000;
 
@@ -81,25 +89,55 @@ fn show_device(page: &mut Page, services: &mut Services, device: &WiredDevice) -
     ask
 }
 
-pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
-    let state = services.wired.state().clone();
-    if state.devices.is_empty() && state.tunnels.is_empty() {
-        let text = "There is no network card for a cable, or NetworkManager does not run.";
-        page.message("network-wired-disconnected-symbolic", "No Wired Network", text);
+/// Shows the private networks, with a way to add one.
+fn show_tunnels(page: &mut Page, services: &mut Services) -> Option<Ask> {
+    let tunnels = services.tunnels.state().clone();
+    let mut ask = None;
+    if page.group_with_button("VPN", tunnels.len().max(1), "list-add-symbolic") {
+        ask = Some(Ask::AddTunnel);
+    }
+    if tunnels.is_empty() {
+        page.nothing("Not set up");
+    }
+    for tunnel in tunnels {
+        let is_on = tunnel.is_on();
+        let (is_flipped, is_edited) = page.switch_with_more(&tunnel.name, named(&tunnel.name), is_on);
+        if is_flipped && !services.tunnels.is_busy() {
+            services.tunnels.request(TunnelRequest::Switch(tunnel, !is_on));
+        } else if is_edited {
+            ask = Some(Ask::Form(Asked::Tunnel(tunnel)));
+        }
+    }
+    ask
+}
+
+fn show_proxy(page: &mut Page, proxy: &Proxy) -> Option<Ask> {
+    page.group("Proxy", 1);
+    let content = RowContent {
+        symbol: Some("preferences-system-network-proxy-symbolic"),
+        title: "Proxy",
+        ..RowContent::default()
+    };
+    if !proxy.is_available() {
+        page.value(content, "Not available");
         return None;
     }
+    page.choice(content, proxy.mode().name())
+        .then_some(Ask::Open(SubPage::Proxy))
+}
+
+pub fn show(page: &mut Page, services: &mut Services, proxy: &Proxy) -> Option<Ask> {
+    let state = services.wired.state().clone();
     let mut ask = None;
     for device in &state.devices {
         ask = show_device(page, services, device).or(ask);
     }
-    if !state.tunnels.is_empty() {
-        page.group("VPN", state.tunnels.len());
-        for tunnel in state.tunnels {
-            let is_on = tunnel.is_on();
-            if page.switch(named(&tunnel.name.clone()), is_on) && !services.wired.is_busy() {
-                services.wired.request(WiredRequest::Tunnel(tunnel, !is_on));
-            }
-        }
+    if state.is_running {
+        ask = show_tunnels(page, services).or(ask);
+    }
+    ask = show_proxy(page, proxy).or(ask);
+    if !state.is_running {
+        page.note("NetworkManager does not run, so wired networks and VPNs cannot be changed here.");
     }
     ask
 }

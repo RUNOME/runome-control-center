@@ -75,7 +75,7 @@ pub fn show(page: &mut Page, services: &Services, apps: &[App]) -> Option<Ask> {
                 title: app_name(apps, &permission.app_id),
                 ..RowContent::default()
             };
-            if page.choice(content, answer_text(permission.is_allowed)) {
+            if page.drop_down(content, answer_text(permission.is_allowed)) {
                 ask = Some(Ask::Permission(permission.clone()));
             }
         }

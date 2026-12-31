@@ -1,31 +1,21 @@
 //! A question with several lines to fill in.
 
-use rlibadwaita::widgets::{ButtonKind, FieldEvent, Style, TextField, button};
-use rtk::{
-    Align, Color, Rect, Size,
-    reader::PartKind,
-    window::{Id, Keysym, Modifiers, Ui},
+use rlibadwaita::widgets::{
+    ButtonKind, Chooser, ChooserEvent, Dialog, DialogBar, DialogEvent, Page, RowContent, Style, TextField,
 };
-
-const WIDTH: f32 = 460.0;
-const LABEL_WIDTH: f32 = 130.0;
-const PADDING: f32 = 24.0;
-const RADIUS: f32 = 15.0;
-const LINE_HEIGHT: f32 = 34.0;
-const GAP: f32 = 12.0;
-const SHADE_OPACITY: f32 = 0.45;
-const BODY_LINES: usize = 4;
+use rtk::window::Ui;
 
 enum Content {
     Text {
         field: TextField,
-        hint: String,
+        /// What a typed text can look like.
+        example: String,
     },
-    /// Answers that a click goes through.
     Choice {
         answers: Vec<&'static str>,
         chosen: usize,
     },
+    Switch(bool),
 }
 
 struct Line {
@@ -37,6 +27,8 @@ struct Line {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormEvent {
     Confirmed,
+    /// The user wants to delete what the form is about.
+    Removed,
     Cancelled,
 }
 
@@ -45,6 +37,11 @@ pub struct Form {
     body: String,
     confirm: &'static str,
     lines: Vec<Line>,
+    /// The text of the button that deletes what the form is about.
+    remove: Option<&'static str>,
+    dialog: Dialog,
+    /// The line whose answers are listed now.
+    open: Option<(usize, Chooser)>,
     is_new: bool,
 }
 
@@ -55,6 +52,9 @@ impl Form {
             body: body.into(),
             confirm,
             lines: Vec::new(),
+            remove: None,
+            dialog: Dialog::default(),
+            open: None,
             is_new: true,
         }
     }
@@ -68,27 +68,33 @@ impl Form {
         self
     }
 
-    pub fn text(self, label: &'static str, text: &str, hint: impl Into<String>) -> Self {
+    pub fn text(self, label: &'static str, text: &str, example: impl Into<String>) -> Self {
         let field = TextField::new(text);
-        self.line(
-            label,
-            Content::Text {
-                field,
-                hint: hint.into(),
-            },
-        )
+        let example = example.into();
+        self.line(label, Content::Text { field, example })
     }
 
     /// Adds a line whose letters nobody can read.
     pub fn secret(self, label: &'static str) -> Self {
         let field = TextField::secret();
-        let hint = String::new();
-        self.line(label, Content::Text { field, hint })
+        let example = String::new();
+        self.line(label, Content::Text { field, example })
     }
 
     pub fn choice(self, label: &'static str, answers: &[&'static str], chosen: usize) -> Self {
         let answers = answers.to_vec();
         self.line(label, Content::Choice { answers, chosen })
+    }
+
+    pub fn switch(self, label: &'static str, is_on: bool) -> Self {
+        self.line(label, Content::Switch(is_on))
+    }
+
+    pub fn with_removal(self, label: &'static str) -> Self {
+        Self {
+            remove: Some(label),
+            ..self
+        }
     }
 
     fn find(&self, label: &str) -> Option<&Content> {
@@ -112,6 +118,10 @@ impl Form {
         }
     }
 
+    pub fn is_on(&self, label: &str) -> bool {
+        matches!(self.find(label), Some(Content::Switch(true)))
+    }
+
     /// Shows a line only while it matters.
     pub fn show_line(&mut self, label: &str, is_shown: bool) {
         if let Some(line) = self.lines.iter_mut().find(|line| line.label == label) {
@@ -121,84 +131,103 @@ impl Form {
 
     /// Draws the form last, over everything else, with what is still wrong in it.
     pub fn show(&mut self, ui: &mut Ui, style: &Style, problem: Option<&str>) -> Option<FormEvent> {
-        let area = ui.area;
-        ui.canvas.fill(area, Color::BLACK.with_opacity(SHADE_OPACITY));
-        let width = WIDTH.min(area.width - PADDING * 2.0);
-        let body_width = width - PADDING * 2.0;
-        let body_style = style.text().align(Align::Center);
-        let body_height = ui.text.paragraph_height(&self.body, body_style, body_width, BODY_LINES);
-        let line_count = self.lines.iter().filter(|line| line.is_shown).count() as f32;
-        // The title, the problem and the buttons take one line each.
-        let height = PADDING * 2.0 + (LINE_HEIGHT + GAP) * (line_count + 3.0) - GAP + body_height + GAP;
-        let rect = Rect::centered_at(area.center(), Size::new(width, height));
-        ui.canvas.fill_rounded(rect, RADIUS, style.palette.popover);
-        ui.canvas
-            .stroke_rounded(rect, RADIUS, 1.0, style.palette.popover_border);
-        ui.describe_more(Id::new("form"), rect, PartKind::Dialog, &self.title, &self.body);
-        ui.describe_text(rect, PartKind::Message, problem.unwrap_or_default());
-        let (title, rest) = rect.inset(PADDING).split_top(LINE_HEIGHT);
-        let title_style = style.title().align(Align::Center);
-        ui.text.draw(ui.canvas, &self.title, title, title_style);
-        let (body, rest) = rest.split_top(body_height + GAP);
-        ui.text
-            .draw_paragraph(ui.canvas, &self.body, body, body_style, BODY_LINES);
-        let (_, mut rest) = rest.split_top(GAP);
-        let mut is_submitted = false;
-        let mut is_dismissed = false;
-        for (index, line) in self.lines.iter_mut().enumerate().filter(|(_, line)| line.is_shown) {
-            let (row, below) = rest.split_top(LINE_HEIGHT);
-            (_, rest) = below.split_top(GAP);
-            let (label, place) = row.split_left(LABEL_WIDTH);
-            ui.text.draw(ui.canvas, line.label, label, style.text());
-            let id = Id::new(("form", index));
-            if std::mem::take(&mut self.is_new) {
-                ui.focus(id);
-            }
-            match &mut line.content {
-                Content::Text { field, hint } => {
-                    ui.name_next(line.label);
-                    let event = field.show(ui, style, id, place, hint);
-                    if event == Some(FieldEvent::Changed) {
-                        // What is still wrong was found before this letter.
-                        ui.refresh();
-                    }
-                    is_submitted |= event == Some(FieldEvent::Submitted);
-                    is_dismissed |= event == Some(FieldEvent::Dismissed);
-                }
-                Content::Choice { answers, chosen } => {
-                    ui.name_next(&format!("{} {}", line.label, answers[*chosen]));
-                    if button(ui, style, id, place, answers[*chosen], ButtonKind::Normal).is_clicked {
-                        *chosen = (*chosen + 1) % answers.len();
-                        ui.refresh();
-                    }
-                }
-            }
-        }
-        let (note, rest) = rest.split_top(LINE_HEIGHT);
-        let note_style = style.small().align(Align::Center);
-        ui.text.draw(ui.canvas, problem.unwrap_or_default(), note, note_style);
-        let (_, rest) = rest.split_top(GAP);
-        let (buttons, _) = rest.split_top(LINE_HEIGHT);
-        let (left, right) = buttons.split_left((buttons.width - GAP) / 2.0);
-        let (_, right) = right.split_left(GAP);
-        let cancel = Id::new("form-cancel");
-        let cancel = button(ui, style, cancel, left, "Cancel", ButtonKind::Normal);
-        let kind = if problem.is_none() {
-            ButtonKind::Suggested
-        } else {
-            ButtonKind::Normal
+        let Self {
+            title,
+            body,
+            confirm,
+            lines,
+            remove,
+            dialog,
+            open,
+            is_new,
+        } = self;
+        let bar = DialogBar {
+            title,
+            accept: confirm,
+            kind: ButtonKind::Suggested,
+            is_ready: problem.is_none(),
         };
-        let confirm = button(ui, style, Id::new("form-confirm"), right, self.confirm, kind);
-        if cancel.is_clicked || is_dismissed || ui.shortcut(Modifiers::NONE, Keysym::Escape) {
-            return Some(FormEvent::Cancelled);
+        let mut is_removed = false;
+        let (wanted, event) = ui.covered(open.is_some(), |ui| {
+            dialog.show(ui, style, bar, |page| {
+                if !body.is_empty() {
+                    page.explanation(body);
+                }
+                if std::mem::take(is_new) {
+                    page.focus_next();
+                }
+                let wanted = show_lines(page, lines, problem);
+                if let Some(label) = remove {
+                    page.group("", 1);
+                    is_removed = page.button_row(label, ButtonKind::Destructive);
+                }
+                wanted
+            })
+        });
+        if let Some(line) = wanted
+            && let Content::Choice { answers, chosen } = &lines[line].content
+        {
+            let names = answers.iter().map(|answer| (*answer).to_owned()).collect();
+            let chooser = Chooser::new(lines[line].label, names, Some(*chosen)).at_control(ui);
+            *open = Some((line, chooser));
+            ui.refresh();
         }
-        // Enter works without a field too, for which no control may have used it.
-        let is_entered = [Keysym::Return, Keysym::KP_Enter]
-            .into_iter()
-            .any(|key| ui.shortcut(Modifiers::NONE, key));
-        let is_wanted = confirm.is_clicked || is_submitted || is_entered;
-        (is_wanted && problem.is_none()).then_some(FormEvent::Confirmed)
+        if let Some((line, chooser)) = open
+            && let Some(event) = chooser.show(ui, style)
+        {
+            if let (ChooserEvent::Chosen(position), Content::Choice { chosen, .. }) = (event, &mut lines[*line].content)
+            {
+                *chosen = position;
+            }
+            *open = None;
+            ui.refresh();
+            return None;
+        }
+        if is_removed {
+            return Some(FormEvent::Removed);
+        }
+        event.map(|event| match event {
+            DialogEvent::Accepted => FormEvent::Confirmed,
+            DialogEvent::Cancelled => FormEvent::Cancelled,
+        })
     }
+}
+
+fn named(title: &str) -> RowContent<'_> {
+    RowContent {
+        title,
+        ..RowContent::default()
+    }
+}
+
+/// Draws the lines that matter now and returns the one whose answers the user wants to see.
+fn show_lines(page: &mut Page, lines: &mut [Line], problem: Option<&str>) -> Option<usize> {
+    let mut wanted = None;
+    let count = lines.iter().filter(|line| line.is_shown).count();
+    if count > 0 {
+        page.group("", count);
+    }
+    for (index, line) in lines.iter_mut().enumerate().filter(|(_, line)| line.is_shown) {
+        match &mut line.content {
+            Content::Text { field, example } => {
+                let label = if example.is_empty() {
+                    line.label.to_owned()
+                } else {
+                    format!("{}, such as {example}", line.label)
+                };
+                page.entry(&label, field);
+            }
+            Content::Switch(is_on) => *is_on ^= page.switch(named(line.label), *is_on),
+            Content::Choice { answers, chosen } => {
+                if page.drop_down(named(line.label), answers[*chosen]) {
+                    wanted = Some(index);
+                }
+            }
+        }
+    }
+    // An untouched form is not wrong yet, so what is missing is only said.
+    page.note(problem.unwrap_or_default());
+    wanted
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ use runome_settings_daemon::client::{
     date_time::DateTimeRequest,
     pairing::PairingEvent,
     permissions::Permission,
+    tunnels::{Tunnel, TunnelRequest},
     users::{User, UsersRequest},
     wifi::{Network, WifiRequest},
 };
@@ -40,6 +41,7 @@ use crate::{
     panel::Panel,
     pointers::{self, TestPlace},
     power, preferences, privacy,
+    proxy::{self, Proxy},
     services::Services,
     shortcuts::Recorder,
     sidebar::Sidebar,
@@ -49,8 +51,27 @@ use crate::{
 const NO_PICTURE: &str = "This file is not a picture that can be shown.";
 const SIDEBAR_WIDTH: f32 = 240.0;
 
+/// A page that is reached through a row of another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubPage {
+    Proxy,
+}
+
+impl SubPage {
+    fn title(self) -> &'static str {
+        match self {
+            SubPage::Proxy => "Proxy",
+        }
+    }
+}
+
 /// What a page needs from the user before it can go on.
 pub enum Ask {
+    Open(SubPage),
+    /// The ways to find a proxy.
+    ProxyMode,
+    /// The ways to add a private network.
+    AddTunnel,
     Choose(Choice),
     Screen(ScreenChoice),
     /// The applications for a role, the usual one first.
@@ -73,6 +94,10 @@ pub enum Ask {
 
 /// What lies over the window.
 enum Dialog {
+    ProxyMode(Chooser),
+    AddTunnel(Chooser),
+    TunnelFile(FilePicker),
+    RemoveTunnel(Tunnel),
     Chooser(Choice, Chooser),
     ScreenChooser(ScreenChoice, Chooser),
     KeepScreens(KeepQuestion),
@@ -80,7 +105,7 @@ enum Dialog {
     PermissionChooser(Permission, Chooser),
     ZoneChooser(Vec<String>, Chooser),
     Wallpaper(FilePicker),
-    Form(Asked, Form),
+    Form(Asked, Box<Form>),
     Shortcut(Recorder),
     UserPicture(User, FilePicker),
     RemoveUser(User),
@@ -99,9 +124,13 @@ pub struct SettingsWindow {
     default_apps: Option<DefaultApps>,
     /// Read when its page is shown.
     apps_page: Option<AppsPage>,
+    /// Read when its page is shown.
+    proxy: Option<Proxy>,
     /// The name of the device that is paired.
     paired_name: String,
     panel: Panel,
+    /// The page that covers the one of the panel.
+    sub_page: Option<SubPage>,
     scroll: ScrollArea,
     sidebar: Sidebar,
     pointers: Pointers,
@@ -144,9 +173,12 @@ fn ask_to_remove(ui: &mut Ui, style: &Style, user: &User) -> Option<Option<bool>
 
 /// Asks before something is forgotten and returns the decision.
 fn ask_to_forget(ui: &mut Ui, style: &Style, name: &str, body: &str) -> Option<bool> {
-    let title = format!("Forget “{name}”?");
+    ask_to_delete(ui, style, &format!("Forget “{name}”?"), body, "Forget")
+}
+
+fn ask_to_delete(ui: &mut Ui, style: &Style, title: &str, body: &str, confirm: &'static str) -> Option<bool> {
     let question = Question {
-        title: &title,
+        title,
         body,
         answers: &[
             Answer {
@@ -155,7 +187,7 @@ fn ask_to_forget(ui: &mut Ui, style: &Style, name: &str, body: &str) -> Option<b
                 action: false,
             },
             Answer {
-                label: "Forget",
+                label: confirm,
                 kind: ButtonKind::Destructive,
                 action: true,
             },
@@ -174,8 +206,10 @@ impl SettingsWindow {
             installed: Installed::read(),
             default_apps: None,
             apps_page: None,
+            proxy: None,
             paired_name: String::new(),
             panel,
+            sub_page: None,
             scroll: ScrollArea::default(),
             sidebar: Sidebar::default(),
             pointers: Pointers::default(),
@@ -188,8 +222,10 @@ impl SettingsWindow {
     }
 
     fn open(&mut self, ui: &mut Ui, panel: Panel) {
-        if self.panel != panel {
+        if self.panel != panel || self.sub_page.is_some() {
             self.panel = panel;
+            self.sub_page = None;
+            self.proxy = None;
             // Applications may have been installed since the page was shown.
             self.default_apps = None;
             self.apps_page = None;
@@ -198,7 +234,17 @@ impl SettingsWindow {
         }
     }
 
+    fn open_sub_page(&mut self, ui: &mut Ui, sub_page: Option<SubPage>) {
+        self.sub_page = sub_page;
+        self.scroll = ScrollArea::default();
+        ui.refresh();
+    }
+
     fn follow_keys(&mut self, ui: &mut Ui) {
+        let goes_back = ui.shortcut(Modifiers::ALT, Keysym::Left) || ui.shortcut(Modifiers::NONE, Keysym::Escape);
+        if goes_back && self.sub_page.is_some() {
+            self.open_sub_page(ui, None);
+        }
         let panels = self.panels();
         let position = panels.iter().position(|panel| *panel == self.panel).unwrap_or(0);
         let count = panels.len();
@@ -234,7 +280,9 @@ impl SettingsWindow {
             installed,
             default_apps,
             apps_page,
+            proxy,
             panel,
+            sub_page,
             scroll,
             page_height,
             pointers,
@@ -253,8 +301,15 @@ impl SettingsWindow {
         let (ask, height) = scroll.show(ui, style, area, shown_height, |ui, content| {
             let mut page = Page::new(ui, style, content);
             let ask = match panel {
+                Panel::Network if *sub_page == Some(SubPage::Proxy) => {
+                    let is_asked = proxy.get_or_insert_with(Proxy::load).show(&mut page);
+                    is_asked.then_some(Ask::ProxyMode)
+                }
                 Panel::Wifi => devices::show_wifi(&mut page, services),
-                Panel::Network => network_page::show(&mut page, services),
+                Panel::Network => {
+                    let proxy = proxy.get_or_insert_with(Proxy::load);
+                    network_page::show(&mut page, services, proxy)
+                }
                 Panel::Users => users_page::show(&mut page, services),
                 Panel::Apps => apps_page.get_or_insert_with(AppsPage::load).show(&mut page, services),
                 Panel::Bluetooth => devices::show_bluetooth(&mut page, services),
@@ -312,22 +367,40 @@ impl SettingsWindow {
 
     fn open_dialog(&mut self, ui: &mut Ui, ask: Ask) {
         self.dialog = Some(match ask {
+            Ask::Open(sub_page) => {
+                self.open_sub_page(ui, Some(sub_page));
+                return;
+            }
+            Ask::ProxyMode => {
+                let wanted = self.proxy.as_ref().map(Proxy::wanted);
+                let used = proxy::Mode::CHOICES.iter().position(|(mode, _)| Some(*mode) == wanted);
+                let names = proxy::Mode::CHOICES.map(|(_, name)| name.to_owned()).into();
+                Dialog::ProxyMode(Chooser::new("Configuration", names, used).at_control(ui))
+            }
+            Ask::AddTunnel => {
+                let names = ["WireGuard…", "Import From File…"].map(str::to_owned).into();
+                Dialog::AddTunnel(Chooser::new("Add VPN", names, None).at_control(ui))
+            }
             Ask::Choose(choice) => {
                 let (items, used) = choice.items(self.services.settings.settings(), &self.installed);
-                Dialog::Chooser(choice, Chooser::new(choice.title(), items, used))
+                let chooser = Chooser::new(choice.title(), items, used);
+                let is_searched = matches!(choice, Choice::KeyboardLayout | Choice::AnotherLayout);
+                let chooser = if is_searched { chooser } else { chooser.at_control(ui) };
+                Dialog::Chooser(choice, chooser)
             }
             Ask::Screen(choice) => {
                 let (items, used) = choice.items(self.services.settings.settings(), &ui.input.screens);
-                let chooser = Chooser::new(choice.title(), items, used);
+                let chooser = Chooser::new(choice.title(), items, used).at_control(ui);
                 Dialog::ScreenChooser(choice, chooser)
             }
             Ask::ChooseApp(role, candidates) => {
                 let names = candidates.iter().map(|app| app.name.clone()).collect();
-                Dialog::AppChooser(role, candidates, Chooser::new(role.title(), names, Some(0)))
+                let chooser = Chooser::new(role.title(), names, Some(0)).at_control(ui);
+                Dialog::AppChooser(role, candidates, chooser)
             }
             Ask::Permission(permission) => {
                 let (items, used) = privacy::items(&permission);
-                let chooser = Chooser::new(privacy::title(permission.access), items, used);
+                let chooser = Chooser::new(privacy::title(permission.access), items, used).at_control(ui);
                 Dialog::PermissionChooser(permission, chooser)
             }
             Ask::TimeZone(zones, used) => {
@@ -338,7 +411,7 @@ impl SettingsWindow {
             Ask::Wallpaper => Dialog::Wallpaper(FilePicker::new(PickerKind::Open, pictures_folder(), "")),
             Ask::Form(asked) => {
                 let form = asked.form(&self.paired_name);
-                Dialog::Form(asked, form)
+                Dialog::Form(asked, Box::new(form))
             }
             Ask::Shortcut(owner) => Dialog::Shortcut(Recorder::new(owner)),
             Ask::Pairing(name) => {
@@ -362,6 +435,41 @@ impl SettingsWindow {
         let services = &mut self.services;
         match &mut self.dialog {
             None => false,
+            Some(Dialog::ProxyMode(chooser)) => {
+                let event = chooser.show(ui, style);
+                if let (Some(ChooserEvent::Chosen(position)), Some(proxy)) = (event, &mut self.proxy) {
+                    proxy.choose(proxy::Mode::CHOICES[position].0);
+                }
+                event.is_some()
+            }
+            Some(Dialog::AddTunnel(chooser)) => match chooser.show(ui, style) {
+                Some(ChooserEvent::Chosen(0)) => {
+                    self.open_dialog(ui, Ask::Form(Asked::NewTunnel));
+                    false
+                }
+                Some(ChooserEvent::Chosen(_)) => {
+                    self.dialog = Some(Dialog::TunnelFile(FilePicker::new(PickerKind::Open, None, "")));
+                    ui.refresh();
+                    false
+                }
+                event => event.is_some(),
+            },
+            Some(Dialog::TunnelFile(picker)) => {
+                let event = picker.show(ui, style);
+                if let Some(PickerEvent::Chosen(file)) = &event {
+                    services.tunnels.request(TunnelRequest::Import(file.clone()));
+                }
+                event.is_some()
+            }
+            Some(Dialog::RemoveTunnel(tunnel)) => {
+                let title = format!("Remove “{}”?", tunnel.name);
+                let body = "Its keys and passwords are deleted.";
+                let decision = ask_to_delete(ui, style, &title, body, "Remove");
+                if decision == Some(true) {
+                    services.tunnels.request(TunnelRequest::Remove(tunnel.clone()));
+                }
+                decision.is_some()
+            }
             Some(Dialog::Chooser(choice, chooser)) => match chooser.show(ui, style) {
                 Some(ChooserEvent::Chosen(position)) => {
                     let installed = &self.installed;
@@ -443,6 +551,13 @@ impl SettingsWindow {
                 match event {
                     Some(FormEvent::Confirmed) => asked.confirm(form, services),
                     Some(FormEvent::Cancelled) => asked.cancel(),
+                    Some(FormEvent::Removed) => {
+                        if let Asked::Tunnel(tunnel) = asked {
+                            self.dialog = Some(Dialog::RemoveTunnel(tunnel.clone()));
+                            ui.refresh();
+                            return false;
+                        }
+                    }
                     None => {}
                 }
                 event.is_some()
@@ -520,8 +635,16 @@ impl SettingsWindow {
         if let Some(panel) = self.sidebar.show(ui, style, sidebar, &panels, self.panel) {
             self.open(ui, panel);
         }
-        let (header, page) = HeaderBar::new(ui, style, rest, true);
-        header.finish(ui, style, self.panel.title(), None);
+        let (mut header, page) = HeaderBar::new(ui, style, rest, true);
+        if self.sub_page.is_some()
+            && header
+                .start_button(ui, style, "back", "go-previous-symbolic")
+                .is_clicked
+        {
+            self.open_sub_page(ui, None);
+        }
+        let title = self.sub_page.map_or_else(|| self.panel.title(), SubPage::title);
+        header.finish(ui, style, title, None);
         let ask = self.page(ui, style, page);
         self.follow_keys(ui);
         ask

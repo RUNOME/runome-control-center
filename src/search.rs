@@ -76,6 +76,8 @@ const ENTRIES: &[(Panel, &str, &str)] = &[
     (Panel::DateTime, "Time Zone", "clock location"),
     (Panel::DateTime, "24-Hour Clock", "format am pm"),
     (Panel::DateTime, "Weekday and Seconds", "clock top bar"),
+    (Panel::Network, "VPN", "wireguard openvpn tunnel private"),
+    (Panel::Network, "Proxy", "server socks http"),
     (Panel::About, "Device Name", "hostname computer"),
     (
         Panel::About,

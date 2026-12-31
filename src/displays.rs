@@ -331,24 +331,24 @@ fn show_screen(page: &mut Page, screen: &Screen, settings: &Settings, main: &str
     let choice = screen_named(&settings.screens, &screen.name);
     let has_side = screen.name != main;
     let mut asked = None;
-    if has_side && page.choice(row("Position"), name_of(&SIDES, &choice.side)) {
+    if has_side && page.drop_down(row("Position"), name_of(&SIDES, &choice.side)) {
         asked = Some(ScreenChoice::Side(screen.name.clone()));
     }
     let used = screen.modes.iter().find(|mode| mode.is_used).map(mode_text);
     let used = used.unwrap_or_default();
     if screen.modes.len() < 2 {
         page.value(row("Resolution"), &used);
-    } else if page.choice(row("Resolution"), &used) {
+    } else if page.drop_down(row("Resolution"), &used) {
         asked = Some(ScreenChoice::Mode(screen.name.clone(), screen.modes.clone()));
     }
-    if page.choice(row("Orientation"), name_of(&TURNS, &choice.turn)) {
+    if page.drop_down(row("Orientation"), name_of(&TURNS, &choice.turn)) {
         asked = Some(ScreenChoice::Turn(screen.name.clone()));
     }
     let content = RowContent {
         subtitle: "The size of text, windows and pictures",
         ..row("Scale")
     };
-    if page.choice(content, &scale_text(scale_percent(settings, &screen.name, main))) {
+    if page.drop_down(content, &scale_text(scale_percent(settings, &screen.name, main))) {
         asked = Some(ScreenChoice::Scale(screen.name.clone()));
     }
     asked
@@ -381,7 +381,7 @@ pub fn show_displays(page: &mut Page, services: &mut Services, dragged_from: &mu
                 .change(|settings| settings.is_mirroring = !settings.is_mirroring);
         }
     }
-    if has_several && page.choice(row("Main Screen"), &title_of(main)) {
+    if has_several && page.drop_down(row("Main Screen"), &title_of(main)) {
         let names = screens.iter().map(|screen| screen.name.clone()).collect();
         asked = Some(Ask::Screen(ScreenChoice::Main(names)));
     }

@@ -100,7 +100,7 @@ impl DefaultApps {
                 ..RowContent::default()
             };
             match candidates.first() {
-                Some(usual) if page.choice(content, &usual.name) => {
+                Some(usual) if page.drop_down(content, &usual.name) => {
                     ask = Some(Ask::ChooseApp(*role, candidates.clone()));
                 }
                 Some(_) => {}

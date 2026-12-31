@@ -156,7 +156,7 @@ fn show_details(page: &mut Page, services: &mut Services, app: &App) -> Option<A
                 title: title(permission.access),
                 ..RowContent::default()
             };
-            if page.choice(content, answer_text(permission.is_allowed)) {
+            if page.drop_down(content, answer_text(permission.is_allowed)) {
                 ask = Some(Ask::Permission(permission.clone()));
             }
         }

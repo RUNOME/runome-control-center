@@ -94,7 +94,7 @@ pub fn show_accessibility(page: &mut Page, services: &mut Services) -> Option<As
         ..row("Scale")
     };
     let scale = scale_text(services.settings.settings().scale_percent);
-    let asks_for_scale = page.choice(size, &scale);
+    let asks_for_scale = page.drop_down(size, &scale);
     page.group("Typing", 2);
     show_keyboard_switch(page, services);
     let repeat = "A key that is held down types again and again";

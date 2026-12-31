@@ -108,7 +108,7 @@ pub fn show(page: &mut Page, services: &mut Services, installed: &Installed) -> 
     } else {
         let is_chosen = |app: &&App| app.id == settings.input_method;
         let chosen = installed.input_methods.iter().find(is_chosen);
-        if page.choice(content, chosen.map_or(Choice::NO_INPUT_METHOD, |app| &app.name)) {
+        if page.drop_down(content, chosen.map_or(Choice::NO_INPUT_METHOD, |app| &app.name)) {
             ask = Some(Ask::Choose(Choice::InputMethod));
         }
     }

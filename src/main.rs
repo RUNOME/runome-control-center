@@ -21,6 +21,7 @@ mod pointers;
 mod power;
 mod preferences;
 mod privacy;
+mod proxy;
 mod screen_model;
 mod search;
 mod services;
