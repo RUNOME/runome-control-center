@@ -25,6 +25,7 @@ use runome_settings_daemon::client::{
     files::{Answer as FileAnswer, FileQuestion, FileRequest, Filter, Wanted},
     pairing::PairingEvent,
     permissions::Permission,
+    search::SearchProvider,
     tunnels::{Tunnel, TunnelRequest},
     users::{User, UsersRequest},
     wifi::{SavedNetwork, SharedLogin, WifiRequest},
@@ -54,11 +55,15 @@ use crate::{
     privacy,
     proxy::{self, Proxy},
     region::{Region, RegionChoice},
+    remote_login_page::RemoteLoginPage,
+    search_page,
     services::Services,
     share::ShareSheet,
     shortcuts::Recorder,
     sidebar::{Sidebar, SidebarEvent},
-    users_page, wifi_page,
+    users_page,
+    wellbeing_page::WellbeingPage,
+    wifi_page,
 };
 
 const NO_PICTURE: &str = "This file is not a picture that can be shown.";
@@ -145,6 +150,10 @@ pub enum Ask {
     RemoveUser(User),
     AddPrinter,
     RemovePrinter(Printer),
+    /// One more folder in which files are looked for.
+    SearchFolder,
+    /// Another place for the results of an application.
+    MoveSearchApp(String),
     Problem(String),
     SavedNetworks(Vec<SavedNetwork>),
     Share(SharedLogin),
@@ -172,6 +181,8 @@ enum Dialog {
     UserPicture(User, FileQuestion),
     RemoveUser(User),
     AddPrinter(AddPrinterSheet),
+    SearchFolder(FileQuestion),
+    MoveSearchApp(String, Chooser),
     RemovePrinter(Printer),
     ForgetNetwork(SavedNetwork),
     SavedNetworks(Vec<SavedNetwork>, Chooser),
@@ -200,6 +211,10 @@ pub struct SettingsWindow {
     proxy: Option<Proxy>,
     /// Followed while its page is shown.
     printers: Option<Printers>,
+    /// Read when their page is shown.
+    search_providers: Option<Vec<SearchProvider>>,
+    wellbeing: Option<WellbeingPage>,
+    remote_login: RemoteLoginPage,
     /// Read when its page is shown.
     region: Option<Region>,
     /// The name of the device that is paired.
@@ -319,6 +334,9 @@ impl SettingsWindow {
             apps_page: None,
             proxy: None,
             printers: None,
+            search_providers: None,
+            wellbeing: None,
+            remote_login: RemoteLoginPage::default(),
             region: None,
             paired_name: String::new(),
             panel,
@@ -341,7 +359,10 @@ impl SettingsWindow {
             self.panel = panel;
             self.proxy = None;
             self.printers = None;
+            self.wellbeing = None;
+            self.remote_login = RemoteLoginPage::default();
             // Applications may have been installed since the page was shown.
+            self.search_providers = None;
             self.default_apps = None;
             self.apps_page = None;
             self.scroll = ScrollArea::default();
@@ -415,6 +436,9 @@ impl SettingsWindow {
             apps_page,
             proxy,
             printers,
+            search_providers,
+            wellbeing,
+            remote_login,
             region,
             panel,
             waker,
@@ -446,6 +470,17 @@ impl SettingsWindow {
                     network_page::show(&mut page, services, proxy)
                 }
                 Panel::Users => users_page::show(&mut page, services),
+                Panel::RemoteLogin => {
+                    remote_login.show(&mut page, services);
+                    None
+                }
+                Panel::Search => {
+                    let providers = search_providers.get_or_insert_with(|| search_page::read_providers(installed));
+                    search_page::show(&mut page, services, installed, providers)
+                }
+                Panel::Wellbeing => wellbeing
+                    .get_or_insert_with(WellbeingPage::load)
+                    .show(&mut page, services),
                 Panel::Printers => {
                     let printers = printers.get_or_insert_with(|| Printers::start(waker.clone()));
                     printers_page::show(&mut page, printers)
@@ -569,6 +604,21 @@ impl SettingsWindow {
                 Dialog::AddPrinter(AddPrinterSheet::default())
             }
             Ask::RemovePrinter(printer) => Dialog::RemovePrinter(printer),
+            Ask::SearchFolder => {
+                let request = FileRequest {
+                    title: "Add a Folder",
+                    wanted: Wanted::OpenFolder,
+                    folder: std::env::home_dir(),
+                    parent: self.waker.window_name(),
+                    filters: &[],
+                };
+                let waker = self.waker.clone();
+                Dialog::SearchFolder(FileQuestion::ask(request, move || waker.wake()))
+            }
+            Ask::MoveSearchApp(app) => {
+                let moves = ["Move Up", "Move Down"].map(str::to_owned).to_vec();
+                Dialog::MoveSearchApp(app, Chooser::new("Move", moves, None).at_control(ui))
+            }
             Ask::Problem(text) => Dialog::Problem(text),
             Ask::SavedNetworks(saved) => {
                 let chooser = Chooser::new("Saved Networks", wifi_page::saved_names(&saved), None);
@@ -717,6 +767,26 @@ impl SettingsWindow {
                 Some(Err(problem)) => self.explain(ui, problem),
                 None => false,
             },
+            Some(Dialog::SearchFolder(question)) => match question.take_answer().map(picked_file) {
+                Some(Ok(folder)) => {
+                    if let Some(folder) = folder.and_then(|folder| folder.into_os_string().into_string().ok()) {
+                        services
+                            .settings
+                            .change(|settings| search_page::add_folder(&mut settings.search_folders, folder));
+                    }
+                    true
+                }
+                Some(Err(problem)) => self.explain(ui, problem),
+                None => false,
+            },
+            Some(Dialog::MoveSearchApp(app, chooser)) => {
+                let event = chooser.show(ui, style);
+                if let (Some(ChooserEvent::Chosen(index)), Some(providers)) = (&event, &self.search_providers) {
+                    let step = if *index == 0 { -1 } else { 1 };
+                    search_page::move_app(services, providers, app, step);
+                }
+                event.is_some()
+            }
             Some(Dialog::Form(asked, form)) => {
                 asked.arrange(form);
                 let problem = asked.problem(form);

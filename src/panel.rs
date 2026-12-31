@@ -15,6 +15,8 @@ pub enum Panel {
     Apps,
     DefaultApps,
     Notifications,
+    Search,
+    Wellbeing,
     Mouse,
     Keyboard,
     Printers,
@@ -25,11 +27,12 @@ pub enum Panel {
     Region,
     DateTime,
     Users,
+    RemoteLogin,
     About,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 24] = [
+    pub const ALL: [Panel; 27] = [
         Panel::Wifi,
         Panel::Network,
         Panel::Proxy,
@@ -43,6 +46,8 @@ impl Panel {
         Panel::Apps,
         Panel::DefaultApps,
         Panel::Notifications,
+        Panel::Search,
+        Panel::Wellbeing,
         Panel::Mouse,
         Panel::Keyboard,
         Panel::Printers,
@@ -53,6 +58,7 @@ impl Panel {
         Panel::Region,
         Panel::DateTime,
         Panel::Users,
+        Panel::RemoteLogin,
         Panel::About,
     ];
 
@@ -62,7 +68,7 @@ impl Panel {
             Panel::Proxy => Some(Panel::Network),
             Panel::DefaultApps => Some(Panel::Apps),
             Panel::FileHistory => Some(Panel::Privacy),
-            Panel::Region | Panel::DateTime | Panel::Users | Panel::About => Some(Panel::System),
+            Panel::Region | Panel::DateTime | Panel::Users | Panel::RemoteLogin | Panel::About => Some(Panel::System),
             _ => None,
         }
     }
@@ -80,6 +86,7 @@ impl Panel {
             Panel::Region => "The language of apps and how they write dates and numbers",
             Panel::DateTime => "Time zone and clock",
             Panel::Users => "Accounts, passwords and pictures",
+            Panel::RemoteLogin => "Log in from another computer",
             Panel::About => "Hardware and versions",
             _ => "",
         }
@@ -109,6 +116,8 @@ impl Panel {
             Panel::Apps => "apps",
             Panel::DefaultApps => "default-apps",
             Panel::Notifications => "notifications",
+            Panel::Search => "search",
+            Panel::Wellbeing => "wellbeing",
             Panel::Mouse => "mouse",
             Panel::Keyboard => "keyboard",
             Panel::Printers => "printers",
@@ -119,6 +128,7 @@ impl Panel {
             Panel::Region => "region",
             Panel::DateTime => "date-time",
             Panel::Users => "users",
+            Panel::RemoteLogin => "secure-shell",
             Panel::About => "about",
         }
     }
@@ -142,6 +152,8 @@ impl Panel {
             Panel::Apps => "Apps",
             Panel::DefaultApps => "Default Apps",
             Panel::Notifications => "Notifications",
+            Panel::Search => "Search",
+            Panel::Wellbeing => "Wellbeing",
             Panel::Mouse => "Mouse & Touchpad",
             Panel::Keyboard => "Keyboard",
             Panel::Printers => "Printers",
@@ -152,6 +164,7 @@ impl Panel {
             Panel::Region => "Region & Language",
             Panel::DateTime => "Date & Time",
             Panel::Users => "Users",
+            Panel::RemoteLogin => "Secure Shell",
             Panel::About => "About",
         }
     }
@@ -171,6 +184,8 @@ impl Panel {
             Panel::Apps => "view-grid-symbolic",
             Panel::DefaultApps => "application-x-executable-symbolic",
             Panel::Notifications => "preferences-system-notifications-symbolic",
+            Panel::Search => "system-search-symbolic",
+            Panel::Wellbeing => "emote-love-symbolic",
             Panel::Mouse => "input-mouse-symbolic",
             Panel::Keyboard => "input-keyboard-symbolic",
             Panel::Printers => "printer-symbolic",
@@ -181,6 +196,7 @@ impl Panel {
             Panel::Region => "preferences-desktop-locale-symbolic",
             Panel::DateTime => "preferences-system-time-symbolic",
             Panel::Users => "system-users-symbolic",
+            Panel::RemoteLogin => "utilities-terminal-symbolic",
             Panel::About => "help-about-symbolic",
         }
     }

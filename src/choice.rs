@@ -4,10 +4,10 @@ use rtk::apps::{App, AppSystem};
 use runome_settings_daemon::{
     Settings,
     layouts::{self, Layout},
-    settings::{HOURS_PER_DAY, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT, hour_text},
+    settings::{HOURS_PER_DAY, MAX_SCALE_PERCENT, MIN_SCALE_PERCENT, MoveSchedule, hour_text, length_text},
 };
 
-use crate::file_history::days_text;
+use crate::{file_history::days_text, wellbeing_page::schedule_text};
 
 const NEVER: u32 = 0;
 const LOCK_MINUTES: [u32; 9] = [NEVER, 1, 2, 3, 5, 10, 15, 30, 60];
@@ -15,6 +15,7 @@ const SUSPEND_MINUTES: [u32; 8] = [NEVER, 5, 15, 30, 45, 60, 90, 120];
 const FOREVER: u32 = 0;
 const HISTORY_DAYS: [u32; 4] = [1, 7, 30, FOREVER];
 const TRASH_DAYS: [u32; 5] = [1, 7, 14, 30, 90];
+const LIMIT_MINUTES: [u32; 14] = [15, 30, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480, 600, 720];
 const AUTOMATIC_SCALE: u32 = 0;
 const SCALE_STEP_PERCENT: usize = 25;
 
@@ -56,6 +57,8 @@ pub enum Choice {
     NightLightEnd,
     HistoryDays,
     TrashDays,
+    ScreenLimit,
+    MoveSchedule,
 }
 
 pub fn minutes_text(minutes: u32) -> String {
@@ -112,6 +115,8 @@ impl Choice {
             Choice::NightLightEnd => "Night Light To",
             Choice::HistoryDays => "Keep For",
             Choice::TrashDays => "Delete After",
+            Choice::ScreenLimit => "Daily Limit",
+            Choice::MoveSchedule => "Movement Break Schedule",
         }
     }
 
@@ -136,6 +141,16 @@ impl Choice {
             Choice::NightLightEnd => hours(settings.night_light_end_hour),
             Choice::HistoryDays => with_position(&HISTORY_DAYS, settings.history_days, days_text),
             Choice::TrashDays => with_position(&TRASH_DAYS, settings.trash_days, days_text),
+            Choice::ScreenLimit => with_position(&LIMIT_MINUTES, settings.screen_limit_minutes, length_text),
+            Choice::MoveSchedule => {
+                let names = MoveSchedule::ALL.map(schedule_text).to_vec();
+                (
+                    names,
+                    MoveSchedule::ALL
+                        .iter()
+                        .position(|schedule| *schedule == settings.move_schedule),
+                )
+            }
             Choice::KeyboardLayout => {
                 let layouts = installed.layouts.iter().map(|layout| (&layout.name, &layout.code));
                 with_none(layouts::OWN_LAYOUT, layouts, &settings.keyboard_layout)
@@ -162,6 +177,8 @@ impl Choice {
             Choice::NightLightEnd => settings.night_light_end_hour = hour_at(position),
             Choice::HistoryDays => settings.history_days = HISTORY_DAYS[position],
             Choice::TrashDays => settings.trash_days = TRASH_DAYS[position],
+            Choice::ScreenLimit => settings.screen_limit_minutes = LIMIT_MINUTES[position],
+            Choice::MoveSchedule => settings.move_schedule = MoveSchedule::ALL[position],
             Choice::KeyboardLayout => {
                 let layout = position.checked_sub(1).and_then(|index| installed.layouts.get(index));
                 settings.keyboard_layout = layout.map(|layout| layout.code.clone()).unwrap_or_default();
@@ -214,6 +231,8 @@ mod tests {
             Choice::NightLightEnd,
             Choice::HistoryDays,
             Choice::TrashDays,
+            Choice::ScreenLimit,
+            Choice::MoveSchedule,
         ] {
             let (names, used) = choice.items(&settings, &installed);
             assert!(used.is_some(), "{choice:?} has no default");

@@ -26,19 +26,25 @@ mod printers_page;
 mod privacy;
 mod proxy;
 mod region;
+mod remote_login_page;
 mod screen_model;
 mod search;
+mod search_page;
 mod services;
 mod share;
 mod shortcuts;
 mod sidebar;
 mod users_page;
 mod wallpapers;
+mod wellbeing_page;
 mod wifi_page;
 
 use std::{env, process::ExitCode};
 
-use rlibadwaita::single_window::{Wish, hand_over};
+use rlibadwaita::{
+    search_provider,
+    single_window::{Wish, hand_over},
+};
 use rtk::{
     Size,
     window::{WindowOptions, run},
@@ -46,12 +52,17 @@ use rtk::{
 use tracing::error;
 use tracing_subscriber::EnvFilter;
 
-use crate::{app::SettingsWindow, panel::Panel};
+use crate::{app::SettingsWindow, panel::Panel, search::SettingsSource};
 
 /// What the window is called on the bus.
 const BUS_NAME: &str = "org.runome.ControlCenter";
 /// Asks the open window for a page, with the name of the page and of a network.
 const SHOW_PAGE: &str = "show-page";
+
+/// Answers the search of the overview.
+const SEARCH_OPTION: &str = "--search-provider";
+const SEARCH_BUS_NAME: &str = "org.runome.ControlCenter.SearchProvider";
+const SEARCH_PATH: &str = "/org/runome/ControlCenter/SearchProvider";
 
 fn main() -> ExitCode {
     let filter = EnvFilter::try_from_env("RUNOME_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
@@ -60,6 +71,7 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
     let panel = match env::args().nth(1) {
+        Some(option) if option == SEARCH_OPTION => return answer_searches(),
         None => Panel::Appearance,
         Some(name) => match Panel::from_name(&name) {
             Some(panel) => panel,
@@ -93,6 +105,16 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             error!(%error, "The settings window could not open");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn answer_searches() -> ExitCode {
+    match search_provider::serve(SEARCH_BUS_NAME, SEARCH_PATH, SettingsSource) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            error!(%error, "The search cannot find settings");
             ExitCode::FAILURE
         }
     }

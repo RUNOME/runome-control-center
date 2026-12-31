@@ -7,6 +7,7 @@ rust-version = "1.100"
 publish = false
 
 [dependencies]
+jiff = "1.1.1"
 qrcodegen = "1.8"
 rlibadwaita = { path = "../rlibadwaita", features = ["widgets"] }
 runome-settings-daemon = { path = "../runome-settings-daemon", features = ["client"] }

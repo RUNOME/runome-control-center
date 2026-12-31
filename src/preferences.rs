@@ -111,7 +111,7 @@ pub fn show_accessibility(page: &mut Page, services: &mut Services) -> Option<As
 
 /// Shows the switch for the keyboard on the screen, which is on two pages.
 pub fn show_keyboard_switch(page: &mut Page, services: &mut Services) {
-    let subtitle = "Shows a keyboard whenever text can be typed, not only after a touch";
+    let subtitle = "Shows a keyboard whenever text can be typed";
     toggle(page, services, "On-Screen Keyboard", subtitle, |settings| {
         &mut settings.has_screen_keyboard
     });

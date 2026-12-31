@@ -78,12 +78,12 @@ fn graphics() -> Option<String> {
     (!names.is_empty()).then(|| names.join(", "))
 }
 
-/// Returns what the maker calls this computer.
 /// Returns the name of this computer in networks.
 pub fn device_name() -> String {
     rustix::system::uname().nodename().to_string_lossy().into_owned()
 }
 
+/// Returns what the maker calls this computer.
 fn model() -> Option<String> {
     let read = |name: &str| {
         let text = fs::read_to_string(format!("/sys/class/dmi/id/{name}")).ok()?;

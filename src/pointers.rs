@@ -120,7 +120,7 @@ fn speed(page: &mut Page, services: &mut Services, title: &str, field: fn(&mut S
 fn show_mouse(page: &mut Page, services: &mut Services) {
     page.group("Mouse", 3);
     speed(page, services, "Pointer Speed", |settings| &mut settings.pointer_speed);
-    let acceleration = "The pointer goes further when the mouse moves faster, which some games do not like";
+    let acceleration = "Fast movements go further, which some games dislike";
     toggle(page, services, "Mouse Acceleration", acceleration, |settings| {
         &mut settings.has_mouse_acceleration
     });
@@ -143,11 +143,11 @@ fn show_touchpad(page: &mut Page, services: &mut Services) {
     speed(page, services, "Touchpad Speed", |settings| {
         &mut settings.touchpad_speed
     });
-    let tapping = "Touch the pad quickly to click, or with two fingers to right-click";
+    let tapping = "Tap to click, or tap with two fingers to right-click";
     toggle(page, services, "Tap to Click", tapping, |settings| {
         &mut settings.has_tap_to_click
     });
-    let corner = "Press the lower right corner to right-click, and not anywhere with two fingers";
+    let corner = "Press the lower right corner to right-click";
     toggle(page, services, "Right-Click in the Corner", corner, |settings| {
         &mut settings.has_corner_click
     });
@@ -155,7 +155,7 @@ fn show_touchpad(page: &mut Page, services: &mut Services) {
     toggle(page, services, "Natural Scrolling", natural, |settings| {
         &mut settings.has_natural_scrolling
     });
-    let edge = "One finger at the right edge scrolls, and not two fingers anywhere";
+    let edge = "Scroll at the right edge with one finger";
     toggle(page, services, "Scroll at the Edge", edge, |settings| {
         &mut settings.has_edge_scrolling
     });

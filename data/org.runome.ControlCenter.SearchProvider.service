@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.runome.ControlCenter.SearchProvider
+Exec=/usr/bin/runome-control-center --search-provider

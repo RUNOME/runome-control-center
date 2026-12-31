@@ -1,5 +1,9 @@
 //! Finds settings by what they are called.
 
+use std::{env, io, process::Command};
+
+use rlibadwaita::search_provider::{Description, SearchSource};
+
 use crate::panel::Panel;
 
 /// Settings with other words people may look for.
@@ -59,6 +63,11 @@ const ENTRIES: &[(Panel, &str, &str)] = &[
     ),
     (Panel::Notifications, "Do Not Disturb", "quiet silent focus"),
     (Panel::Notifications, "Notifications of Apps", "messages banners"),
+    (Panel::Search, "Search Results", "apps overview order find"),
+    (Panel::Search, "Search Locations", "folders files find"),
+    (Panel::Wellbeing, "Screen Time", "usage hours chart record"),
+    (Panel::Wellbeing, "Screen Time Limit", "daily grayscale colors"),
+    (Panel::Wellbeing, "Break Reminders", "eyesight movement rest pause"),
     (Panel::Mouse, "Pointer Speed", "mouse sensitivity dpi"),
     (Panel::Mouse, "Mouse Acceleration", "games flat profile"),
     (Panel::Mouse, "Left-Handed Buttons", "primary button swap"),
@@ -83,6 +92,7 @@ const ENTRIES: &[(Panel, &str, &str)] = &[
     (Panel::Users, "Your Password", "account change"),
     (Panel::Users, "Add a User", "account family"),
     (Panel::Users, "Your Picture", "account avatar"),
+    (Panel::RemoteLogin, "Remote Login", "ssh secure shell server terminal"),
     (Panel::DateTime, "Time Zone", "clock location"),
     (Panel::DateTime, "24-Hour Clock", "format am pm"),
     (Panel::DateTime, "Weekday and Seconds", "clock top bar"),
@@ -130,6 +140,54 @@ pub fn find(query: &str, panels: &[Panel]) -> Vec<Found> {
     pages.chain(settings).collect()
 }
 
+/// Stands between the page and the setting in the name of a result.
+const NAME_SEPARATOR: char = '/';
+
+/// Finds settings for the overview, without a window.
+pub struct SettingsSource;
+
+/// Returns the page and the setting that the name of a result stands for.
+fn result_named(name: &str) -> Option<Found> {
+    let (panel, title) = name.split_once(NAME_SEPARATOR)?;
+    let panel = Panel::from_name(panel)?;
+    let entries = ENTRIES.iter().filter(|(known, ..)| *known == panel);
+    let mut titles = entries.map(|(_, title, _)| *title).chain([panel.title()]);
+    let title = titles.find(|known| *known == title)?;
+    Some(Found { panel, title })
+}
+
+impl SearchSource for SettingsSource {
+    fn find(&self, words: &[String], _: &dyn Fn() -> bool) -> Vec<String> {
+        let name = |found: Found| format!("{}{NAME_SEPARATOR}{}", found.panel.name(), found.title);
+        find(&words.join(" "), &Panel::ALL).into_iter().map(name).collect()
+    }
+
+    fn describe(&self, result: &str) -> Option<Description> {
+        let found = result_named(result)?;
+        let is_page = found.title == found.panel.title();
+        Some(Description {
+            title: found.title.to_owned(),
+            text: if is_page {
+                found.panel.summary().to_owned()
+            } else {
+                found.panel.title().to_owned()
+            },
+            icon: found.panel.symbol().to_owned(),
+        })
+    }
+
+    fn command(&self, result: &str) -> io::Result<Command> {
+        let found = result_named(result).ok_or(io::ErrorKind::NotFound)?;
+        let mut command = Command::new(env::current_exe()?);
+        command.arg(found.panel.name());
+        Ok(command)
+    }
+
+    fn command_for_all(&self, _: &[String]) -> io::Result<Command> {
+        env::current_exe().map(Command::new)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +200,21 @@ mod tests {
         assert_eq!(titles("natural scr"), ["Natural Scrolling"]);
         assert!(titles("  ").is_empty());
         assert!(titles("xyz").is_empty());
+    }
+
+    #[test]
+    fn the_overview_gets_settings_with_their_pages() {
+        let words = ["natural".to_owned(), "scr".to_owned()];
+        let found = SettingsSource.find(&words, &|| true);
+        assert_eq!(found, ["mouse/Natural Scrolling"]);
+        let description = SettingsSource.describe(&found[0]).expect("the setting is known");
+        assert_eq!(
+            (description.title.as_str(), description.text.as_str()),
+            ("Natural Scrolling", "Mouse & Touchpad")
+        );
+        for strange in ["", "mouse", "mouse/--help", "nothing/Sound"] {
+            assert!(SettingsSource.command(strange).is_err(), "{strange}");
+        }
     }
 
     #[test]
