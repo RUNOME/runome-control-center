@@ -62,12 +62,13 @@ fn main() -> ExitCode {
             }
         },
     };
+    let network = env::args().nth(2).filter(|_| panel == Panel::Wifi);
     let options = WindowOptions {
         app_id: "org.runome.Settings",
         size: Size::new(980.0, 680.0),
         min_size: Size::new(560.0, 380.0),
     };
-    match run(options, |waker| SettingsWindow::new(&waker, panel)) {
+    match run(options, |waker| SettingsWindow::new(&waker, panel, network)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             error!(%error, "The settings window could not open");

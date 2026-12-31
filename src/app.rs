@@ -142,6 +142,8 @@ pub struct SettingsWindow {
     /// How tall the page was when it was last drawn.
     page_height: f32,
     dialog: Option<Dialog>,
+    /// The network whose login is asked for as soon as it is found.
+    wanted_network: Option<String>,
 }
 
 fn pictures_folder() -> Option<PathBuf> {
@@ -197,7 +199,8 @@ fn ask_to_delete(ui: &mut Ui, style: &Style, title: &str, body: &str, confirm: &
 }
 
 impl SettingsWindow {
-    pub fn new(waker: &Waker, panel: Panel) -> io::Result<Self> {
+    /// Opens on a page, and asks for the login of a network if there is a name of one.
+    pub fn new(waker: &Waker, panel: Panel, network: Option<String>) -> io::Result<Self> {
         Ok(Self {
             style: StyleWatch::start(waker.clone()),
             services: Services::start(waker)?,
@@ -218,6 +221,7 @@ impl SettingsWindow {
             dragged_from: None,
             page_height: 0.0,
             dialog: None,
+            wanted_network: network,
         })
     }
 
@@ -629,6 +633,25 @@ impl SettingsWindow {
         }
     }
 
+    /// Asks for the login of the network that the window was opened for, as soon as it is found.
+    fn follow_wanted_network(&mut self, ui: &mut Ui) {
+        let Some(name) = &self.wanted_network else {
+            return;
+        };
+        let networks = &self.services.wifi.state().networks;
+        let Some(ask) = networks
+            .iter()
+            .find(|network| network.name == *name)
+            .map(devices::login_question)
+        else {
+            return;
+        };
+        self.wanted_network = None;
+        if let Some(ask) = ask {
+            self.open_dialog(ui, ask);
+        }
+    }
+
     fn content(&mut self, ui: &mut Ui, style: &Style) -> Option<Ask> {
         let (sidebar, rest) = ui.area.split_left(SIDEBAR_WIDTH);
         let panels = self.panels();
@@ -671,6 +694,7 @@ impl App for SettingsWindow {
             self.dialog = Some(Dialog::Problem(problem));
         }
         self.follow_pairing(ui);
+        self.follow_wanted_network(ui);
         let style = self.style.style();
         let is_covered = self.dialog.is_some();
         let ask = ui.covered(is_covered, |ui| self.content(ui, &style));

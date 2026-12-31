@@ -93,18 +93,28 @@ pub fn show_wifi(page: &mut Page, services: &mut Services) -> Option<Ask> {
         let shown = if network.is_known { &buttons[..] } else { &buttons[..1] };
         match page.buttons(&network.name, content, shown).filter(|_| !is_busy) {
             Some(0) if network.is_connected => services.wifi.request(WifiRequest::Disconnect),
-            Some(0) if network.protection.needs_password() && !network.is_known => {
-                ask = Some(Ask::Form(Asked::NetworkPassword(network.clone())));
+            Some(0) => {
+                ask = login_question(network);
+                if ask.is_none() {
+                    services.wifi.request(WifiRequest::Connect(network.clone(), None));
+                }
             }
-            Some(0) if network.protection == Protection::Account && !network.is_known => {
-                ask = Some(Ask::Form(Asked::NetworkAccount(network.clone())));
-            }
-            Some(0) => services.wifi.request(WifiRequest::Connect(network.clone(), None)),
             Some(_) => ask = Some(Ask::ForgetNetwork(network.clone())),
             None => {}
         }
     }
     ask
+}
+
+/// Returns the form for what a network wants to know, or nothing when the computer can just join it.
+pub fn login_question(network: &Network) -> Option<Ask> {
+    let asked = match network.protection {
+        _ if network.is_known => return None,
+        Protection::Account => Asked::NetworkAccount(network.clone()),
+        protection if protection.needs_password() => Asked::NetworkPassword(network.clone()),
+        _ => return None,
+    };
+    Some(Ask::Form(asked))
 }
 
 fn device_detail(device: &BluetoothDevice) -> &'static str {
