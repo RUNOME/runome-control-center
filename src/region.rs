@@ -1,14 +1,13 @@
 //! The page for the language of applications and the way they write dates and numbers.
 
-use std::{fs, path::Path, process::Command};
+use std::process::Command;
 
 use rlibadwaita::widgets::{Page, RowContent};
+use rtk::languages;
 use tracing::warn;
 
 use crate::{app::Ask, services::Services};
 
-/// The descriptions of all languages that the system could have.
-const DESCRIPTIONS: &str = "/usr/share/i18n/locales";
 const OWN_LANGUAGE: &str = "Of This Computer";
 const OWN_FORMATS: &str = "Like the Language";
 
@@ -48,22 +47,6 @@ pub struct Region {
     locales: Vec<Locale>,
 }
 
-/// Reads a value such as `territory "Germany"` from the description of a language.
-fn described<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let line = text.lines().find_map(|line| line.strip_prefix(key))?;
-    let value = line.trim().trim_matches('"');
-    (!value.is_empty()).then_some(value)
-}
-
-/// Returns the name of a language with its country, or the code when nothing is known about it.
-fn name_of(code: &str, description: Option<&str>) -> String {
-    let parts = description.and_then(|text| Some((described(text, "language")?, described(text, "territory")?)));
-    match parts {
-        Some((language, country)) => format!("{language} ({country})"),
-        None => code.to_owned(),
-    }
-}
-
 /// Writes the name of an encoding the way programs expect it.
 fn full_code(listed: &str) -> Option<String> {
     let (place, encoding) = listed.split_once('.')?;
@@ -75,9 +58,7 @@ fn installed(listing: &str) -> Vec<Locale> {
     let codes = listing.lines().filter_map(full_code);
     let mut locales: Vec<Locale> = codes
         .map(|code| {
-            let place = code.split('.').next().unwrap_or(&code);
-            let description = fs::read_to_string(Path::new(DESCRIPTIONS).join(place)).ok();
-            let name = name_of(&code, description.as_deref());
+            let name = languages::name_of(&code).unwrap_or_else(|| code.clone());
             Locale { code, name }
         })
         .collect();
@@ -156,13 +137,6 @@ impl Region {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn languages_have_names_people_know() {
-        let text = "title \"x\"\nlanguage   \"German\"\nterritory  \"Germany\"\n";
-        assert_eq!(name_of("de_DE.UTF-8", Some(text)), "German (Germany)");
-        assert_eq!(name_of("de_DE.UTF-8", None), "de_DE.UTF-8");
-    }
 
     #[test]
     fn only_real_languages_are_listed() {
