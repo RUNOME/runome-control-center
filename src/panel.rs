@@ -16,6 +16,7 @@ pub enum Panel {
     DefaultApps,
     Notifications,
     Search,
+    Accounts,
     Wellbeing,
     Mouse,
     Keyboard,
@@ -32,7 +33,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 27] = [
+    pub const ALL: [Panel; 28] = [
         Panel::Wifi,
         Panel::Network,
         Panel::Proxy,
@@ -47,6 +48,7 @@ impl Panel {
         Panel::DefaultApps,
         Panel::Notifications,
         Panel::Search,
+        Panel::Accounts,
         Panel::Wellbeing,
         Panel::Mouse,
         Panel::Keyboard,
@@ -117,6 +119,7 @@ impl Panel {
             Panel::DefaultApps => "default-apps",
             Panel::Notifications => "notifications",
             Panel::Search => "search",
+            Panel::Accounts => "online-accounts",
             Panel::Wellbeing => "wellbeing",
             Panel::Mouse => "mouse",
             Panel::Keyboard => "keyboard",
@@ -153,6 +156,7 @@ impl Panel {
             Panel::DefaultApps => "Default Apps",
             Panel::Notifications => "Notifications",
             Panel::Search => "Search",
+            Panel::Accounts => "Online Accounts",
             Panel::Wellbeing => "Wellbeing",
             Panel::Mouse => "Mouse & Touchpad",
             Panel::Keyboard => "Keyboard",
@@ -185,6 +189,7 @@ impl Panel {
             Panel::DefaultApps => "application-x-executable-symbolic",
             Panel::Notifications => "preferences-system-notifications-symbolic",
             Panel::Search => "system-search-symbolic",
+            Panel::Accounts => "goa-panel-symbolic",
             Panel::Wellbeing => "emote-love-symbolic",
             Panel::Mouse => "input-mouse-symbolic",
             Panel::Keyboard => "input-keyboard-symbolic",

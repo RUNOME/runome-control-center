@@ -1,13 +1,13 @@
 //! Changes the password of the user, which needs the current one.
 
 use std::{
-    io::{self, Write},
-    process::{Command, Stdio},
+    process::Command,
     sync::mpsc::{Receiver, Sender, channel},
     thread,
+    time::Duration,
 };
 
-use rtk::window::Waker;
+use rtk::{programs::output_within, window::Waker};
 
 const PROGRAM: &str = "passwd";
 
@@ -29,27 +29,11 @@ fn reason(output: &str) -> String {
 
 /// Gives the answers to the program in the order in which it asks.
 fn change(program: &str, current: &str, new: &str) -> Result<(), String> {
-    let run = || -> io::Result<_> {
-        let mut child = Command::new(program)
-            .env("LC_ALL", "C")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        if let Some(mut input) = child.stdin.take() {
-            let written = input.write_all(format!("{current}\n{new}\n{new}\n").as_bytes());
-            // A program that ends early tells its reason instead of reading on.
-            if let Err(error) = written.or_else(|error| match error.kind() {
-                io::ErrorKind::BrokenPipe => Ok(()),
-                _ => Err(error),
-            }) {
-                child.kill()?;
-                return Err(error);
-            }
-        }
-        child.wait_with_output()
-    };
-    let output = run().map_err(|error| format!("The password cannot be changed: {error}."))?;
+    // Checking a password takes its time, above all a wrong one.
+    const LIMIT: Duration = Duration::from_secs(30);
+    let answers = format!("{current}\n{new}\n{new}\n");
+    let output = output_within(Command::new(program).env("LC_ALL", "C"), answers, LIMIT);
+    let output = output.map_err(|error| format!("The password cannot be changed: {error}."))?;
     if output.status.success() {
         return Ok(());
     }

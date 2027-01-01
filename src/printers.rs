@@ -1,14 +1,13 @@
 //! The printers of the computer, which the programs of CUPS know and change.
 
 use std::{
-    io::{self, Write},
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
     time::Duration,
 };
 
-use rtk::window::Waker;
+use rtk::{programs::output_within, window::Waker};
 use tracing::warn;
 
 /// How often the printers are looked at while their page is open.
@@ -96,23 +95,10 @@ fn reason(program: &str, output: &Output) -> String {
 
 /// Runs a program of CUPS and returns what it says, or why it failed.
 fn run(program: &str, arguments: &[&str], input: &[u8]) -> Result<String, String> {
-    let work = || -> io::Result<Output> {
-        let mut child = Command::new(program)
-            .args(arguments)
-            .env("LC_ALL", "C")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let written = child.stdin.take().map_or(Ok(()), |mut pipe| pipe.write_all(input));
-        let output = child.wait_with_output()?;
-        // A program that ends early tells its reason instead of reading on.
-        match written {
-            Err(error) if output.status.success() => Err(error),
-            _ => Ok(output),
-        }
-    };
-    let output = work().map_err(|error| format!("{program} cannot be used: {error}"))?;
+    // A printer that is off can take long until CUPS gives up on it.
+    const LIMIT: Duration = Duration::from_mins(1);
+    let output = output_within(Command::new(program).args(arguments).env("LC_ALL", "C"), input, LIMIT);
+    let output = output.map_err(|error| format!("{program} cannot be used: {error}"))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {

@@ -3,11 +3,12 @@
 use std::fs;
 
 use rlibadwaita::widgets::{Page, RowContent};
+use rtk::folders::shared_file;
 use runome_settings_daemon::client::date_time::DateTimeRequest;
 
-use crate::{app::Ask, choice::Choice, services::Services};
+use crate::{app::Ask, choice::Choice, places, services::Services};
 
-const ZONES_FILE: &str = "/usr/share/zoneinfo/tzdata.zi";
+const ZONES_FILE: &str = "zoneinfo/tzdata.zi";
 /// Names the file has for old programs only.
 const PLACES: [&str; 10] = [
     "Africa/",
@@ -45,7 +46,11 @@ fn zones_in(text: &str) -> Vec<String> {
 
 /// Lists the time zones this computer knows.
 pub fn zones() -> Vec<String> {
-    fs::read_to_string(ZONES_FILE).map_or_else(
+    let Some(file) = shared_file(ZONES_FILE) else {
+        tracing::warn!(file = ZONES_FILE, "The time zones are not installed");
+        return Vec::new();
+    };
+    fs::read_to_string(file).map_or_else(
         |error| {
             tracing::warn!(%error, "The time zones are not known");
             Vec::new()
@@ -110,7 +115,7 @@ pub fn show(page: &mut Page, services: &mut Services) -> Option<Ask> {
             .settings
             .change(|settings| settings.has_clock_seconds = !settings.has_clock_seconds);
     }
-    ask
+    ask.or(places::show(page, services))
 }
 
 /// The page for the colors of the evening, which is a part of the displays.

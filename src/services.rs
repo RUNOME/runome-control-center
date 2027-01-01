@@ -8,6 +8,7 @@ use std::{
 use rtk::window::Waker;
 use runome_settings_daemon::client::{
     ServiceLink, SettingsLink,
+    accounts::OnlineAccounts,
     battery::Battery,
     bluetooth::Bluetooth,
     date_time::DateTime,
@@ -36,6 +37,8 @@ pub struct Services {
     pub wired: ServiceLink<Wired>,
     pub tunnels: ServiceLink<Tunnels>,
     pub users: ServiceLink<Users>,
+    /// Accounts on the internet.
+    pub accounts: ServiceLink<OnlineAccounts>,
     pub remote_login: ServiceLink<RemoteLogin>,
     pub own_password: OwnPassword,
     /// Goes along with each new Bluetooth device.
@@ -62,6 +65,7 @@ impl Services {
             wired: ServiceLink::start(wake())?,
             tunnels: ServiceLink::start(wake())?,
             users: ServiceLink::start(wake())?,
+            accounts: ServiceLink::start(wake())?,
             remote_login: ServiceLink::start(wake())?,
             own_password: OwnPassword::new(waker.clone()),
             desk: PairingDesk::new(events, wake()),
@@ -82,9 +86,11 @@ impl Services {
         self.wired.refresh();
         self.tunnels.refresh();
         self.users.refresh();
+        self.accounts.refresh();
         self.remote_login.refresh();
-        let problem = self.wifi.take_problem();
+        let problem = self.settings.take_problem();
         problem
+            .or_else(|| self.wifi.take_problem())
             .or_else(|| self.bluetooth.take_problem())
             .or_else(|| self.power_modes.take_problem())
             .or_else(|| self.permissions.take_problem())
@@ -92,6 +98,7 @@ impl Services {
             .or_else(|| self.wired.take_problem())
             .or_else(|| self.tunnels.take_problem())
             .or_else(|| self.users.take_problem())
+            .or_else(|| self.accounts.take_problem())
             .or_else(|| self.remote_login.take_problem())
             .or_else(|| self.own_password.take_problem())
     }

@@ -5,9 +5,11 @@ use std::{
     process::Command,
     sync::mpsc::{Receiver, Sender, channel},
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use rlibadwaita::widgets::{Page, RowContent, TextField};
+use rtk::programs::output_within;
 use tracing::warn;
 
 /// Where programs of every toolkit look for the proxy.
@@ -158,8 +160,11 @@ impl Values {
     }
 }
 
+/// How long reading or writing one setting may take.
+const LIMIT: Duration = Duration::from_secs(5);
+
 fn read() -> io::Result<Values> {
-    let output = Command::new("gsettings").args(["list-recursively", SCHEMA]).output()?;
+    let output = output_within(Command::new("gsettings").args(["list-recursively", SCHEMA]), "", LIMIT)?;
     if !output.status.success() {
         return Err(io::Error::other(
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
@@ -173,9 +178,9 @@ fn write_all(mut written: Values, wanted: &Receiver<Values>) {
     while let Ok(values) = wanted.recv() {
         let values = wanted.try_iter().last().unwrap_or(values);
         for (schema, key, value) in values.changes_since(&written) {
-            match Command::new("gsettings").args(["set", schema, key, &value]).status() {
-                Ok(status) if status.success() => {}
-                Ok(status) => warn!(%status, schema, key, "The proxy setting was refused"),
+            match output_within(Command::new("gsettings").args(["set", schema, key, &value]), "", LIMIT) {
+                Ok(output) if output.status.success() => {}
+                Ok(output) => warn!(status = %output.status, schema, key, "The proxy setting was refused"),
                 Err(error) => warn!(%error, "The proxy settings cannot be written"),
             }
         }

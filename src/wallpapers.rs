@@ -2,9 +2,11 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
+
+use rtk::folders::data_folders;
 
 const PICTURE_ENDINGS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 /// How deep folders with backgrounds are searched.
@@ -101,10 +103,8 @@ fn collect(folder: &Path, depth: usize, found: &mut Vec<Wallpaper>) {
 
 /// Lists all backgrounds, those of the user first.
 pub fn find() -> Vec<Wallpaper> {
-    let own = env::home_dir().map(|home| home.join(".local/share"));
-    let shared = [PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")];
     let mut found = Vec::new();
-    for folder in own.into_iter().chain(shared) {
+    for folder in data_folders() {
         for name in ["backgrounds", "wallpapers"] {
             collect(&folder.join(name), 0, &mut found);
         }

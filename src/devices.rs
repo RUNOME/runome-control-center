@@ -1,12 +1,12 @@
 //! The pages for Bluetooth and sound.
 
 use std::{
-    path::Path,
     process::{Command, Stdio},
     thread,
 };
 
 use rlibadwaita::widgets::{ButtonKind, Page, RowButton, RowContent};
+use rtk::{apps::is_in_path, folders::shared_file};
 use runome_settings_daemon::client::{
     bluetooth::{BluetoothDevice, BluetoothRequest},
     sound::{Direction, Level, SoundDevice},
@@ -156,15 +156,12 @@ fn show_direction(page: &mut Page, direction: Direction, level: Level, devices: 
 
 /// Lets the user hear which speaker is where, if the usual sounds are installed.
 fn show_speaker_test(page: &mut Page) {
-    const PLAYER: &str = "/usr/bin/pw-play";
-    const SOUNDS: [&str; 2] = [
-        "/usr/share/sounds/freedesktop/stereo/audio-channel-front-left.oga",
-        "/usr/share/sounds/freedesktop/stereo/audio-channel-front-right.oga",
-    ];
-    if ![PLAYER, SOUNDS[0], SOUNDS[1]]
-        .iter()
-        .all(|file| Path::new(file).exists())
-    {
+    const PLAYER: &str = "pw-play";
+    let sound = |side: &str| shared_file(&format!("sounds/freedesktop/stereo/audio-channel-front-{side}.oga"));
+    let (Some(left), Some(right)) = (sound("left"), sound("right")) else {
+        return;
+    };
+    if !is_in_path(PLAYER) {
         return;
     }
     page.group("", 1);
@@ -175,7 +172,7 @@ fn show_speaker_test(page: &mut Page) {
     let buttons = [normal("Left", NARROW_BUTTON), normal("Right", NARROW_BUTTON)];
     if let Some(side) = page.buttons("speakers", content, &buttons) {
         let mut player = Command::new(PLAYER);
-        match player.arg(SOUNDS[side]).stdin(Stdio::null()).spawn() {
+        match player.arg([&left, &right][side]).stdin(Stdio::null()).spawn() {
             // Waiting for it keeps the list of processes clean once it ends.
             Ok(mut child) => drop(thread::spawn(move || child.wait())),
             Err(error) => warn!(%error, "The test sound cannot be played"),

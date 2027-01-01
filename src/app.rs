@@ -20,6 +20,7 @@ use rtk::{
     window::{App, Keysym, Modifiers, Request, Ui, Waker},
 };
 use runome_settings_daemon::client::{
+    accounts::{AccountsRequest, OnlineAccount},
     bluetooth::{BluetoothDevice, BluetoothRequest},
     date_time::DateTimeRequest,
     files::{Answer as FileAnswer, FileQuestion, FileRequest, Filter, Wanted},
@@ -35,6 +36,7 @@ use runome_settings_daemon::{settings::Background, shortcuts::Owner};
 use crate::{
     BUS_NAME, SHOW_PAGE,
     about::Computer,
+    accounts_page,
     appearance::{self, Backgrounds},
     apps_page::AppsPage,
     choice::{Choice, Installed},
@@ -48,6 +50,7 @@ use crate::{
     hardware::Pointers,
     keyboard, network_page,
     panel::Panel,
+    places::{PlaceFinder, PlaceUse},
     pointers::{self, TestPlace},
     power, preferences,
     printers::{Printer, PrinterRequest, Printers},
@@ -140,6 +143,8 @@ pub enum Ask {
     Permission(Permission),
     /// All time zones and the one in use.
     TimeZone(Vec<String>, String),
+    /// A city for the menu of the clock.
+    FindPlace(PlaceUse),
     Wallpaper,
     Form(Asked),
     /// Other keys for a shortcut.
@@ -161,6 +166,7 @@ pub enum Ask {
     ClearHistory,
     EmptyTrash,
     ForgetDevice(BluetoothDevice),
+    RemoveAccount(OnlineAccount),
 }
 
 /// What lies over the window.
@@ -175,6 +181,7 @@ enum Dialog {
     AppChooser(Role, Vec<Candidate>, Chooser),
     PermissionChooser(Permission, Chooser),
     ZoneChooser(Vec<String>, Chooser),
+    PlaceFinder(Box<PlaceFinder>),
     Wallpaper(FileQuestion),
     Form(Asked, Box<Form>),
     Shortcut(Recorder),
@@ -191,6 +198,7 @@ enum Dialog {
     ClearHistory,
     EmptyTrash,
     ForgetDevice(BluetoothDevice),
+    RemoveAccount(OnlineAccount),
     Problem(String),
 }
 
@@ -469,6 +477,7 @@ impl SettingsWindow {
                     let proxy = proxy.get_or_insert_with(Proxy::load);
                     network_page::show(&mut page, services, proxy)
                 }
+                Panel::Accounts => accounts_page::show(&mut page, services),
                 Panel::Users => users_page::show(&mut page, services),
                 Panel::RemoteLogin => {
                     remote_login.show(&mut page, services);
@@ -585,6 +594,7 @@ impl SettingsWindow {
                 let position = zones.iter().position(|zone| *zone == used);
                 Dialog::ZoneChooser(zones, Chooser::new("Time Zone", names, position))
             }
+            Ask::FindPlace(purpose) => Dialog::PlaceFinder(Box::new(PlaceFinder::new(purpose))),
             Ask::Wallpaper => Dialog::Wallpaper(self.ask_for_picture("Select a Picture")),
             Ask::Form(asked) => {
                 let form = asked.form(&self.paired_name);
@@ -637,6 +647,7 @@ impl SettingsWindow {
             Ask::ClearHistory => Dialog::ClearHistory,
             Ask::EmptyTrash => Dialog::EmptyTrash,
             Ask::ForgetDevice(device) => Dialog::ForgetDevice(device),
+            Ask::RemoveAccount(account) => Dialog::RemoveAccount(account),
         });
         ui.refresh();
     }
@@ -713,6 +724,14 @@ impl SettingsWindow {
                     true
                 }
                 event => event.is_some(),
+            },
+            Some(Dialog::PlaceFinder(finder)) => match finder.show(ui, style) {
+                Some(Some(place)) => {
+                    let purpose = finder.purpose;
+                    services.settings.change(|settings| purpose.add(settings, place));
+                    true
+                }
+                answer => answer.is_some(),
             },
             Some(Dialog::ScreenChooser(choice, chooser)) => match chooser.show(ui, style) {
                 Some(ChooserEvent::Chosen(position)) => {
@@ -908,6 +927,15 @@ impl SettingsWindow {
                 let decision = ask_to_forget(ui, style, &device.name, body);
                 if decision == Some(true) {
                     services.bluetooth.request(BluetoothRequest::Forget(device.clone()));
+                }
+                decision.is_some()
+            }
+            Some(Dialog::RemoveAccount(account)) => {
+                let title = format!("Remove “{}”?", account.name);
+                let body = "Its mail, calendars and files are no longer shown here. Nothing is deleted online.";
+                let decision = ask_to_delete(ui, style, &title, body, "Remove");
+                if decision == Some(true) {
+                    services.accounts.request(AccountsRequest::Remove(account.clone()));
                 }
                 decision.is_some()
             }

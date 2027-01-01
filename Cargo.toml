@@ -1,6 +1,6 @@
 [package]
 name = "runome-control-center"
-version = "0.1.0"
+version = "0.1.1"
 description = "The settings window of the RUNOME desktop"
 edition = "2024"
 rust-version = "1.100"

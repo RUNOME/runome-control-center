@@ -1,9 +1,9 @@
 //! The page for the language of applications and the way they write dates and numbers.
 
-use std::process::Command;
+use std::{process::Command, time::Duration};
 
 use rlibadwaita::widgets::{Page, RowContent};
-use rtk::languages;
+use rtk::{languages, programs::output_within};
 use tracing::warn;
 
 use crate::{app::Ask, services::Services};
@@ -77,7 +77,8 @@ fn row<'a>(title: &'a str, subtitle: &'a str) -> RowContent<'a> {
 
 impl Region {
     pub fn load() -> Self {
-        let listing = Command::new("locale").arg("-a").output();
+        const LIMIT: Duration = Duration::from_secs(5);
+        let listing = output_within(Command::new("locale").arg("-a"), "", LIMIT);
         let listing = listing.map_or_else(
             |error| {
                 warn!(%error, "The installed languages are not known");

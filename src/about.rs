@@ -3,6 +3,7 @@
 use std::fs;
 
 use rlibadwaita::widgets::{Page, RowContent};
+use rtk::folders::shared_file;
 
 const BYTES_PER_KIB: u64 = 1024;
 
@@ -63,7 +64,7 @@ fn card_name(list: &str, vendor: &str, device: &str) -> Option<String> {
 
 /// Lists the graphics cards, one name for each.
 fn graphics() -> Option<String> {
-    let list = fs::read("/usr/share/hwdata/pci.ids").ok()?;
+    let list = fs::read(shared_file("hwdata/pci.ids")?).ok()?;
     let list = String::from_utf8_lossy(&list);
     let mut names = Vec::new();
     for card in fs::read_dir("/sys/class/drm").ok()?.flatten() {

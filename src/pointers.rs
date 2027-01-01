@@ -131,7 +131,7 @@ fn show_mouse(page: &mut Page, services: &mut Services) {
 }
 
 fn show_touchpad(page: &mut Page, services: &mut Services) {
-    const ROWS_WHEN_ON: usize = 8;
+    const ROWS_WHEN_ON: usize = 9;
     let is_on = services.settings.settings().is_touchpad_on;
     page.group("Touchpad", if is_on { ROWS_WHEN_ON } else { 1 });
     toggle(page, services, "Use the Touchpad", "", |settings| {
@@ -158,6 +158,10 @@ fn show_touchpad(page: &mut Page, services: &mut Services) {
     let edge = "Scroll at the right edge with one finger";
     toggle(page, services, "Scroll at the Edge", edge, |settings| {
         &mut settings.has_edge_scrolling
+    });
+    let pages = "Swipe sideways in the overview, where three fingers always work";
+    toggle(page, services, "Turn Pages With Two Fingers", pages, |settings| {
+        &mut settings.has_two_finger_pages
     });
     let typing = "The pointer stays where it is when your hand rests on the pad";
     toggle(page, services, "Off While Typing", typing, |settings| {

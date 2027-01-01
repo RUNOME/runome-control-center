@@ -1,6 +1,7 @@
 //! The settings window of the RUNOME desktop.
 
 mod about;
+mod accounts_page;
 mod app;
 mod appearance;
 mod apps_page;
@@ -18,6 +19,7 @@ mod keyboard;
 mod network_page;
 mod own_password;
 mod panel;
+mod places;
 mod pointers;
 mod power;
 mod preferences;
